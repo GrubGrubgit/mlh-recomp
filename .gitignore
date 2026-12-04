@@ -1,0 +1,10 @@
+# Local-only: ROMs, archives, build output - never commit these
+*.gen
+*.smd
+*.bin
+*.zip
+*.o
+*.elf
+*.iso
+work/
+build/
