@@ -58,7 +58,7 @@ static ea_t resolve_ea(int mode, int reg, int size) {
     case 5: { uint16_t ext = fetch16(); e.addr = cpu.a[reg] + (int16_t)ext; return e; }
     case 6: {
       uint16_t ext = fetch16();
-      uint32_t base = reg == 7 ? cpu.pc : cpu.a[reg];
+      uint32_t base = reg == 7 ? cpu.pc - 2 : cpu.a[reg];
       int xn = (ext >> 12) & 7;
       int wl = (ext >> 11) & 1;
       int sc = (ext >> 9) & 3;
@@ -71,10 +71,10 @@ static ea_t resolve_ea(int mode, int reg, int size) {
     default: {
       if (reg == 0) { e.addr = fetch16(); return e; }
       if (reg == 1) { e.addr = fetch32(); return e; }
-      if (reg == 2) { uint16_t dw = fetch16(); e.addr = cpu.pc + (int16_t)dw; return e; }
+      if (reg == 2) { uint16_t dw = fetch16(); e.addr = cpu.pc - 2 + (int16_t)dw; return e; }
       if (reg == 3) {
         uint16_t ext = fetch16();
-        uint32_t base = cpu.pc;
+        uint32_t base = cpu.pc - 2;
         int xn = (ext >> 12) & 7;
         int wl = (ext >> 11) & 1;
         int sc = (ext >> 9) & 3;
@@ -114,7 +114,6 @@ static void alu_op(int kind, uint32_t s, uint32_t d, int sz, uint32_t *out) {
 static void exec_b(uint16_t op);
 void exec_one(void) {
   uint32_t pc0 = cpu.pc & 0xFFFFFF;
-  if (pc0 == 0x2e0c) { static unsigned long long n = 0; n++; if ((n & 1023) == 0) printf("WP %06x d4=%08x d7=%08x d6=%08x a6=%08x\n", pc0, cpu.d[4], cpu.d[7], cpu.d[6], cpu.a[6]); }
   if (trace_fp) fprintf(trace_fp, "%06x\n", pc0);
   steps++;
   uint16_t op = fetch16();
@@ -247,7 +246,7 @@ static void exec_b(uint16_t op) {
     if (sub == 1) v ^= (isdn ? (1u << nb) : (1 << nb));
     else if (sub == 2) v &= ~(isdn ? (1u << nb) : (1 << nb));
     else if (sub == 3) v |= (isdn ? (1u << nb) : (1 << nb));
-    write_ea(d, v);
+    if (sub != 0) write_ea(d, v);
     return;
   }
   if ((op & 0xF1C0) == 0x0800 || (op & 0xF1C0) == 0x0840 || (op & 0xF1C0) == 0x0880 || (op & 0xF1C0) == 0x08C0) {
@@ -261,7 +260,7 @@ static void exec_b(uint16_t op) {
     if (sub == 1) v ^= (isdn ? (1u << nb) : (1 << nb));
     else if (sub == 2) v &= ~(isdn ? (1u << nb) : (1 << nb));
     else if (sub == 3) v |= (isdn ? (1u << nb) : (1 << nb));
-    write_ea(d, v);
+    if (sub != 0) write_ea(d, v);
     return;
   }
     if ((op & 0xF000) == 0xE000) {
@@ -287,7 +286,7 @@ static void exec_b(uint16_t op) {
       set_f(67, ov); set_f(86, (mkind == 1) ? ov : 0); set_nz(v, 2);
       write_ea(d, v); return;
     }
-    { int cr = (op >> 9) & 7, ir = (op >> 8) & 1, szb = (op >> 6) & 3, tp = (op >> 4) & 3, dr = (op >> 3) & 1, reg = op & 7;
+    { int cr = (op >> 9) & 7, dr = (op >> 8) & 1, szb = (op >> 6) & 3, ir = (op >> 5) & 1, tp = (op >> 3) & 3, reg = op & 7;
     if (szb == 3) { op_unimpl(op); return; }
     int sz = szb == 0 ? 1 : szb == 1 ? 2 : 4;
     uint32_t c = ir ? (cpu.d[cr] & 63) : (cr == 0 ? 8 : cr);

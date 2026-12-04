@@ -7,8 +7,8 @@ Mutant League Hockey static-recomp output (portable C). Built from mlh-disasm; m
 src/interp.c plus src/cpu.h plus src/main.c: a direct-execution 68k interpreter used as the
 semantic reference before transpiling to C. It boots the real ROM from the reset vector,
 passes the region check and the full-ROM checksum 0x3583AC09, and runs 8M steps into
-boot (VDP init, VRAM clears) with zero off-track PCs versus the BlastEm oracle coverage.
-It currently parks at the first VBLANK-wait loop at 0x3FE (bra to self) - interrupt
+boot (VDP init, VRAM clears, currently 0x30B8) with zero off-track PCs versus the BlastEm
+oracle coverage (276 unique PCs, all observed). The first VBLANK-wait loop at 0x3FE (bra to self) - interrupt
 emulation (IRQ6/VBLANK via vector 0x78) plus a minimal VDP-status model is the next work item.
 
 Usage: make, then ./recomp ROM STEPS DUMPAT - traces each PC to the project
@@ -21,10 +21,11 @@ scratch itrace file (never committed) and can dump all registers at step DUMPAT.
 - BGT and BLE conditions missed their Z term (acted as BGE and BLT): the checksum
   loop ran one extra iteration and failed.
 - ADDI and SUBI wrote back only the immediate, dropping the destination value.
-- Register shifts decoded direction and type from the wrong bits (bit 5 and bits 4-3
-  instead of bit 3 and bits 5-4): every shift except ASR and ROL ran as the wrong op.
+- Register shifts used the wrong bit split (ir bit 8, type bits 5-4, dir bit 3). Correct 68k split is count bits 11-9, direction bit 8, size bits 7-6, count-mode bit 5, type bits 4-3, reg bits 2-0. The old split turned ASL into ASR-with-register-count (often count 0, a no-op) and hung boot in the 0x2E0C copy loop; vasm-assembled ASL/ASR pairs confirm the mapping.
 - CMPA.L was wrongly excluded by the EOR guard and stopped the run; carry and borrow in
 do_add and do_sub now mask inputs and use 64-bit carry (fixes UB shift-by-32).
+- PC-relative EA used the post-extension PC as base (off by 2). d16-PC, d8-PC-Xn now use extension-address base (cpu.pc - 2); LEA tables resolve correctly (a0 0xA00000, a1 0xA11100, etc).
+- BTST always wrote back even for test-only sub 0, corrupting memory; test-only BTST no longer writes. Cart ROM writes (below 0x200000) are ignored as on hardware, so Z80 copy and IO writes cannot corrupt the image.
 
 ## Known gaps (see parent DEBT.md)
 

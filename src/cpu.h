@@ -28,11 +28,13 @@ static inline uint32_t mread32(uint32_t a) {
 }
 static inline void mwrite8(uint32_t a, uint32_t v) {
   a &= 0xFFFFFF;
+  if (a < 0x200000) return;
   if (a >= 0xA00000 && a < 0xFF0000) return;
   mem[a] = v & 0xFF;
 }
 static inline void mwrite16(uint32_t a, uint32_t v) {
   a &= 0xFFFFFF;
+  if (a < 0x200000) return;
   if (a >= 0xA00000 && a < 0xFF0000) return;
   mem[a] = (v >> 8) & 0xFF; mem[a + 1] = v & 0xFF;
 }
