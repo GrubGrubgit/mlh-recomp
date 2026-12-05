@@ -41,4 +41,8 @@ static inline void add_flags32(uint32_t d, uint32_t s, uint32_t *out){ uint64_t 
 static inline void or_flags32(uint32_t r){ uint16_t x=cpu.SR&0x0010; cpu.SR&=~0x000F; cpu.SR|=x; if(r==0)cpu.SR|=0x0004; if(r&0x80000000)cpu.SR|=0x0008; }
 static inline void and_flags32(uint32_t r){ uint16_t x=cpu.SR&0x0010; cpu.SR&=~0x000F; cpu.SR|=x; if(r==0)cpu.SR|=0x0004; if(r&0x80000000)cpu.SR|=0x0008; }
 static inline void eor_flags32(uint32_t r){ cpu.SR&=~0x000F; if(r&0x80000000)cpu.SR|=0x0018; if(r==0)cpu.SR|=0x0004; }
+// DIVU.W (HW: X preserved, C=0; zero-divide traps, overflow leaves Dn unchanged).
+static inline void divu_w(uint32_t *pd, uint16_t s){ uint16_t _x=cpu.SR&0x0010; if(s==0){ cpu.SR&=~0x0001; cpu.SR|=0x0002; return; } uint32_t d=*pd; uint32_t q=d/s, r=d%s; if(q>0xFFFF){ cpu.SR&=~0x0001; cpu.SR|=0x0002; return; } uint16_t _q=(uint16_t)q; *pd=(r<<16)|_q; cpu.SR&=~0x000F; cpu.SR|=_x; if(_q&0x8000)cpu.SR|=0x0008; if(_q==0)cpu.SR|=0x0004; }
+// DIVS.W (HW: X preserved, C=0; quotient must fit int16, else V + Dn unchanged).
+static inline void divs_w(uint32_t *pd, int16_t s){ uint16_t _x=cpu.SR&0x0010; if(s==0){ cpu.SR&=~0x0001; cpu.SR|=0x0002; return; } int64_t d=(int32_t)*pd, t=(int64_t)s; int64_t q=d/t, r=d%t; if(q<-32768||q>32767){ cpu.SR&=~0x0001; cpu.SR|=0x0002; return; } uint16_t _q=(uint16_t)(q&0xFFFF); *pd=(((uint32_t)(r&0xFFFF))<<16)|_q; cpu.SR&=~0x000F; cpu.SR|=_x; if(_q&0x8000)cpu.SR|=0x0008; if(_q==0)cpu.SR|=0x0004; }
 #endif

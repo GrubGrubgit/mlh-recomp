@@ -49,7 +49,7 @@ def ea_w(addr):
     return addr if addr<0x8000 else 0xFF0000+addr
 out=['#include "runtime.h"']
 for e in entries: out.append('static void %s(void);' % cname(e))
-out.append('static void dispatch(uint32_t a){ switch(a){')
+out.append('static void __attribute__((used)) dispatch(uint32_t a){ switch(a){')
 _du_m={}
 for _du_a,_du_n in names.items():
     _du_m.setdefault(_du_n,[]).append(_du_a)
@@ -2651,6 +2651,21 @@ for e in entries:
             ix='(int32_t)cpu.D[%d]' % x if L else '(int32_t)(int16_t)(cpu.D[%d] & 0xFFFF)' % x
             out.append('  { uint32_t _t = RD32(cpu.A[%d] + %s); dispatch(_t); }' % (b, ix))
             continue
+        m=re.match(r'divu\.w\s+#\$([0-9a-fA-F]+),\s*d([0-7])$', op)
+        if m:
+            imm=int(m.group(1),16)&0xFFFF; d=int(m.group(2))
+            out.append('  { divu_w(&cpu.D[%d], 0x%X); cpu.cycles += 140; }' % (d, imm))
+            continue
+        m=re.match(r'divu\.w\s+d([0-7]),\s*d([0-7])$', op)
+        if m:
+            s,d=int(m.group(1)),int(m.group(2))
+            out.append('  { divu_w(&cpu.D[%d], cpu.D[%d] & 0xFFFF); cpu.cycles += 140; }' % (d, s))
+            continue
+        m=re.match(r'divs\.w\s+d([0-7]),\s*d([0-7])$', op)
+        if m:
+            s,d=int(m.group(1)),int(m.group(2))
+            out.append('  { divs_w(&cpu.D[%d], (int16_t)(cpu.D[%d] & 0xFFFF)); cpu.cycles += 140; }' % (d, s))
+            continue
         raise AssertionError('unhandled op: '+op)
     out.append('}')
 open(dst,'w').write('\n'.join(out)+'\n')
@@ -2671,3 +2686,5 @@ print('lifted', len(entries), 'entries ->', dst)
 # v9t_pcrel_20261206
 
 # v9u_dispatch_20261206
+
+# v9v_div_20261206
