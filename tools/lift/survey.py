@@ -56,6 +56,17 @@ PATS = [
   r'(jsr|bsr)(\.\w+)?\s+([A-Za-z_][A-Za-z0-9_]*|\$[0-9a-fA-F]+(\.\w+)?)$',
 ]
 RX = [re.compile(p) for p in PATS]
+_LSRC=open('mlh-recomp/tools/lift/lift.py').read()
+_LP=[]
+for _m in re.finditer('re.match'+chr(92)+chr(40)+'r'+chr(39), _LSRC):
+    _st=_m.end()
+    _en=_LSRC.find(chr(39)+', op)', _st)
+    if _en>_st:
+        if chr(10) in _LSRC[_st:_en]: continue
+        _LP.append(_LSRC[_st:_en])
+RX=[re.compile(p) for p in _LP]
+RX.append(re.compile('rts$'))
+RX.append(re.compile('nop$'))
 lf=[]; block=Counter(); ex=Counter()
 for a in labaddrs:
     ops=[]; cur=a; ok=True
