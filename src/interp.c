@@ -7,6 +7,7 @@ uint64_t steps = 0;
 int stop_flag = 0;
 char stop_msg[256];
 FILE *trace_fp = 0;
+long trace_start = 0;
 static inline void write_sr(uint32_t v) { v &= 0xFFFF; int o = (cpu.sr >> 13) & 1, n = (v >> 13) & 1; if (o != n) { uint32_t tmp = cpu.a[7]; cpu.a[7] = usp_val; usp_val = tmp; } cpu.sr = v; }
 
 static inline uint16_t fetch16(void) { uint16_t v = mread16(cpu.pc); cpu.pc += 2; return v; }
@@ -115,7 +116,7 @@ static void alu_op(int kind, uint32_t s, uint32_t d, int sz, uint32_t *out) {
 static void exec_b(uint16_t op);
 void exec_one(void) {
   uint32_t pc0 = cpu.pc & 0xFFFFFF;
-  if (trace_fp) fprintf(trace_fp, "%06x\n", pc0);
+  if (trace_fp && steps >= (uint64_t)trace_start) fprintf(trace_fp, "%06x\n", pc0);
   steps++;
   uint16_t op = fetch16();
   uint16_t nib = op >> 12;
