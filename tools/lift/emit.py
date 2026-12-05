@@ -39,7 +39,9 @@ def ctl_target(op, ins):
     if mn not in ("jmp", "bra", "bsr", "jsr") and mn not in traverse.BRANCH \
             and not mn.startswith("db"):
         return None
-    m = re.search(r"\$([0-9a-fA-F]+)$", op)
+    # absolute addrs may carry a size suffix (jsr $4c84.l) or (pc)
+    # (d16(PC) pre-resolved absolute by pctext); index/indirect already excluded.
+    m = re.search(r"\$([0-9a-fA-F]+)(?:\.[bwl])?(?:\(pc\))?$", op)
     if not m:
         return None
     return int(m.group(1), 16)
