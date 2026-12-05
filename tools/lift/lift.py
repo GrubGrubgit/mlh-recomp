@@ -903,6 +903,58 @@ for e in entries:
             if cnt==0: cnt=8
             out.append('  { uint16_t _v = cpu.D[%d] & 0xFFFF; uint32_t _lo = (_v >> (%d-1)) & 1; uint16_t _r = (uint16_t)((int16_t)_v >> %d); cpu.D[%d] = (cpu.D[%d] & 0xFFFF0000) | _r; cpu.SR &= ~0x001F; if (_lo) cpu.SR |= 0x0011; if ((int16_t)_r < 0) cpu.SR |= 0x0008; if (_r == 0) cpu.SR |= 0x0004; cpu.cycles += 2; }' % (d, cnt, cnt, d, d))
             continue
+        m=re.match(r'and\.w\s+#\$([0-9a-fA-F]+),\s*d([0-7])$', op)
+        if m:
+            imm=int(m.group(1),16)&0xFFFF; d=int(m.group(2))
+            out.append('  { uint16_t _r = (cpu.D[%d] & 0xFFFF) & 0x%X; cpu.D[%d] = (cpu.D[%d] & 0xFFFF0000) | _r; cpu.cycles += 2; and_flags16(_r); }' % (d, imm, d, d))
+            continue
+        m=re.match(r'or\.w\s+#\$([0-9a-fA-F]+),\s*d([0-7])$', op)
+        if m:
+            imm=int(m.group(1),16)&0xFFFF; d=int(m.group(2))
+            out.append('  { uint16_t _r = (cpu.D[%d] & 0xFFFF) | 0x%X; cpu.D[%d] = (cpu.D[%d] & 0xFFFF0000) | _r; cpu.cycles += 2; or_flags16(_r); }' % (d, imm, d, d))
+            continue
+        m=re.match(r'or\.w\s+(-)?\$([0-9a-fA-F]+)\.w,\s*d([0-7])$', op)
+        if m:
+            neg=m.group(1) is not None; n=int(m.group(2),16); d=int(m.group(3))
+            ea=(0xFF0000+(0x10000-n)) if neg or n>=0x8000 else n
+            out.append('  { uint16_t _r = (cpu.D[%d] & 0xFFFF) | RD16(0x%X); cpu.D[%d] = (cpu.D[%d] & 0xFFFF0000) | _r; cpu.cycles += 4; or_flags16(_r); }' % (d, ea, d, d))
+            continue
+        m=re.match(r'eori\.w\s+#\$([0-9a-fA-F]+),\s*d([0-7])$', op)
+        if m:
+            imm=int(m.group(1),16)&0xFFFF; d=int(m.group(2))
+            out.append('  { uint16_t _r = (cpu.D[%d] & 0xFFFF) ^ 0x%X; cpu.D[%d] = (cpu.D[%d] & 0xFFFF0000) | _r; cpu.cycles += 2; eor_flags16(_r); }' % (d, imm, d, d))
+            continue
+        m=re.match(r'eor\.w\s+d([0-7]),\s*d([0-7])$', op)
+        if m:
+            s,d=int(m.group(1)),int(m.group(2))
+            out.append('  { uint16_t _r = (cpu.D[%d] & 0xFFFF) ^ (cpu.D[%d] & 0xFFFF); cpu.D[%d] = (cpu.D[%d] & 0xFFFF0000) | _r; cpu.cycles += 2; eor_flags16(_r); }' % (d, s, d, d))
+            continue
+        m=re.match(r'mulu\.w\s+d([0-7]),\s*d([0-7])$', op)
+        if m:
+            s,d=int(m.group(1)),int(m.group(2))
+            out.append('  { uint32_t _r = (cpu.D[%d] & 0xFFFF) * (cpu.D[%d] & 0xFFFF); cpu.D[%d] = _r; uint16_t _x = cpu.SR & 0x0010; cpu.SR &= ~0x000F; cpu.SR |= _x; if (_r == 0) cpu.SR |= 0x0004; if (_r & 0x80000000) cpu.SR |= 0x0008; cpu.cycles += 38; }' % (s, d, d))
+            continue
+        m=re.match(r'mulu\.w\s+#\$([0-9a-fA-F]+),\s*d([0-7])$', op)
+        if m:
+            imm=int(m.group(1),16)&0xFFFF; d=int(m.group(2))
+            out.append('  { uint32_t _r = (cpu.D[%d] & 0xFFFF) * 0x%X; cpu.D[%d] = _r; uint16_t _x = cpu.SR & 0x0010; cpu.SR &= ~0x000F; cpu.SR |= _x; if (_r == 0) cpu.SR |= 0x0004; if (_r & 0x80000000) cpu.SR |= 0x0008; cpu.cycles += 38; }' % (d, imm, d))
+            continue
+        m=re.match(r'andi\.b\s+#\$([0-9a-fA-F]+),\s*ccr$', op)
+        if m:
+            imm=int(m.group(1),16)&0xFF
+            out.append('  { uint16_t _lo = (cpu.SR & 0xFF) & (0x%X & 0x1F); cpu.SR = (cpu.SR & 0xFF00) | _lo; cpu.cycles += 20; }' % imm)
+            continue
+        m=re.match(r's([a-z]{2})\.b\s+d([0-7])$', op)
+        if m:
+            cc,d=m.group(1),int(m.group(2))
+            assert ('b'+cc) in BCC, 'unknown scc '+cc
+            out.append('  cpu.D[%d] = (cpu.D[%d] & 0xFFFFFF00) | ((%s) ? 0xFF : 0x00); cpu.cycles += 4;' % (d, d, BCC['b'+cc]))
+            continue
+        m=re.match(r'btst\s+d([0-7]),\s*(-)?\$([0-9a-fA-F]+)\(a([0-7])\)$', op)
+        if m:
+            dd,neg,n,b=int(m.group(1)),m.group(2) is not None,int(m.group(3),16),int(m.group(4))
+            out.append('  { uint8_t _b = RD8(cpu.A[%d] %s 0x%X); uint8_t _n = cpu.D[%d] & 7; if (_b & (1u<<_n)) cpu.SR &= ~0x0004; else cpu.SR |= 0x0004; cpu.cycles += 4; }' % (b, '-' if neg else '+', n, dd))
+            continue
         raise AssertionError('unhandled op: '+op)
     out.append('}')
 open(dst,'w').write('\n'.join(out)+'\n')

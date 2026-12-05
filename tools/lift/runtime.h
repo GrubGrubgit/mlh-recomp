@@ -30,4 +30,9 @@ static inline void tst_flags8(uint8_t v){ cpu.SR&=~0x000F; if((int8_t)v<0)cpu.SR
 static inline void logic_flags8(uint8_t r){ uint16_t x=cpu.SR&0x0010; cpu.SR&=~0x000F; cpu.SR|=x; if(r==0)cpu.SR|=0x0004; if(r&0x80)cpu.SR|=0x0008; }
 static inline void add_flags8(uint8_t d, uint8_t s, uint8_t *out){ uint16_t w=(uint16_t)d+(uint16_t)s; uint8_t r=(uint8_t)w; cpu.SR&=~0x001F; if(w&0x100)cpu.SR|=0x0011; if(((~(d^s))&(d^r)&0x80)!=0)cpu.SR|=0x0002; if((int8_t)r<0)cpu.SR|=0x0008; if(r==0)cpu.SR|=0x0004; *out=r; }
 static inline void cmp_flags32(uint32_t d, uint32_t s){ uint32_t r=d-s; cpu.SR&=~0x000F; if((int32_t)r<0)cpu.SR|=0x0008; if(r==0)cpu.SR|=0x0004; if(((d^s)&(d^r)&0x80000000)!=0)cpu.SR|=0x0002; if(d<s)cpu.SR|=0x0001; }
+// AND/OR word logic (HW): X preserved, V=C=0, N/Z by result.
+static inline void and_flags16(uint16_t r){ uint16_t x=cpu.SR&0x0010; cpu.SR&=~0x000F; cpu.SR|=x; if(r==0)cpu.SR|=0x0004; if(r&0x8000)cpu.SR|=0x0008; }
+static inline void or_flags16(uint16_t r){ uint16_t x=cpu.SR&0x0010; cpu.SR&=~0x000F; cpu.SR|=x; if(r==0)cpu.SR|=0x0004; if(r&0x8000)cpu.SR|=0x0008; }
+// EOR word logic (HW): X=N=result MSB, V=C=0.
+static inline void eor_flags16(uint16_t r){ cpu.SR&=~0x000F; if(r&0x8000)cpu.SR|=0x0018; if(r==0)cpu.SR|=0x0004; }
 #endif
