@@ -1297,6 +1297,103 @@ for e in entries:
             neg=m.group(1) is not None; n=int(m.group(2),16); b=int(m.group(3)); d=int(m.group(4))
             out.append('  { uint16_t _r = (cpu.D[%d] & 0xFFFF) | RD16(cpu.A[%d] %s 0x%X); cpu.D[%d] = (cpu.D[%d] & 0xFFFF0000) | _r; cpu.cycles += 4; or_flags16(_r); }' % (d, b, '-' if neg else '+', n, d, d))
             continue
+        m=re.match(r'add\.l\s+d([0-7]),\s*d([0-7])$', op)
+        if m:
+            s,d=int(m.group(1)),int(m.group(2))
+            out.append('  { uint32_t _r; add_flags32(cpu.D[%d], cpu.D[%d], &_r); cpu.D[%d] = _r; cpu.cycles += 2; }' % (d, s, d))
+            continue
+        m=re.match(r'add\.l\s+d([0-7]),\s*\(a([0-7])\)$', op)
+        if m:
+            s,b=int(m.group(1)),int(m.group(2))
+            out.append('  { uint32_t _r; add_flags32(RD32(cpu.A[%d]), cpu.D[%d], &_r); WR32(cpu.A[%d], _r); cpu.cycles += 4; }' % (b, s, b))
+            continue
+        m=re.match(r'add\.l\s+(-)?\$([0-9a-fA-F]+)\(a([0-7])\),\s*d([0-7])$', op)
+        if m:
+            neg=m.group(1) is not None; n=int(m.group(2),16); b=int(m.group(3)); d=int(m.group(4))
+            out.append('  { uint32_t _r; add_flags32(cpu.D[%d], RD32(cpu.A[%d] %s 0x%X), &_r); cpu.D[%d] = _r; cpu.cycles += 4; }' % (d, b, '-' if neg else '+', n, d))
+            continue
+        m=re.match(r'sub\.l\s+d([0-7]),\s*\(a([0-7])\)$', op)
+        if m:
+            s,b=int(m.group(1)),int(m.group(2))
+            out.append('  { uint32_t _r; sub_flags32(RD32(cpu.A[%d]), cpu.D[%d], &_r); WR32(cpu.A[%d], _r); cpu.cycles += 4; }' % (b, s, b))
+            continue
+        m=re.match(r'sub\.l\s+(-)?\$([0-9a-fA-F]+)\(a([0-7])\),\s*d([0-7])$', op)
+        if m:
+            neg=m.group(1) is not None; n=int(m.group(2),16); b=int(m.group(3)); d=int(m.group(4))
+            out.append('  { uint32_t _r; sub_flags32(cpu.D[%d], RD32(cpu.A[%d] %s 0x%X), &_r); cpu.D[%d] = _r; cpu.cycles += 4; }' % (d, b, '-' if neg else '+', n, d))
+            continue
+        m=re.match(r'or\.l\s+#\$([0-9a-fA-F]+),\s*d([0-7])$', op)
+        if m:
+            imm=int(m.group(1),16); d=int(m.group(2))
+            out.append('  { uint32_t _r = cpu.D[%d] | 0x%X; cpu.D[%d] = _r; cpu.cycles += 2; or_flags32(_r); }' % (d, imm, d))
+            continue
+        m=re.match(r'or\.l\s+d([0-7]),\s*d([0-7])$', op)
+        if m:
+            s,d=int(m.group(1)),int(m.group(2))
+            out.append('  { uint32_t _r = cpu.D[%d] | cpu.D[%d]; cpu.D[%d] = _r; cpu.cycles += 2; or_flags32(_r); }' % (d, s, d))
+            continue
+        m=re.match(r'and\.l\s+#\$([0-9a-fA-F]+),\s*d([0-7])$', op)
+        if m:
+            imm=int(m.group(1),16); d=int(m.group(2))
+            out.append('  { uint32_t _r = cpu.D[%d] & 0x%X; cpu.D[%d] = _r; cpu.cycles += 2; and_flags32(_r); }' % (d, imm, d))
+            continue
+        m=re.match(r'neg\.l\s+d([0-7])$', op)
+        if m:
+            d=int(m.group(1))
+            out.append('  { uint32_t _r; sub_flags32(0, cpu.D[%d], &_r); cpu.D[%d] = _r; cpu.cycles += 4; }' % (d, d))
+            continue
+        m=re.match(r'muls\.w\s+d([0-7]),\s*d([0-7])$', op)
+        if m:
+            s,d=int(m.group(1)),int(m.group(2))
+            out.append('  { int32_t _r = (int32_t)(int16_t)(cpu.D[%d] & 0xFFFF) * (int32_t)(int16_t)(cpu.D[%d] & 0xFFFF); cpu.D[%d] = (uint32_t)_r; uint16_t _x = cpu.SR & 0x0010; cpu.SR &= ~0x000F; cpu.SR |= _x; if (_r == 0) cpu.SR |= 0x0004; if (_r < 0) cpu.SR |= 0x0008; cpu.cycles += 38; }' % (s, d, d))
+            continue
+        m=re.match(r'mulu\.w\s+(-)?\$([0-9a-fA-F]+)\(a([0-7])\),\s*d([0-7])$', op)
+        if m:
+            neg=m.group(1) is not None; n=int(m.group(2),16); b=int(m.group(3)); d=int(m.group(4))
+            out.append('  { uint32_t _r = (cpu.D[%d] & 0xFFFF) * RD16(cpu.A[%d] %s 0x%X); cpu.D[%d] = _r; uint16_t _x = cpu.SR & 0x0010; cpu.SR &= ~0x000F; cpu.SR |= _x; if (_r == 0) cpu.SR |= 0x0004; if (_r & 0x80000000) cpu.SR |= 0x0008; cpu.cycles += 38; }' % (d, b, '-' if neg else '+', n, d))
+            continue
+        m=re.match(r'mulu\.w\s+\(a([0-7])\),\s*d([0-7])$', op)
+        if m:
+            a,d=int(m.group(1)),int(m.group(2))
+            out.append('  { uint32_t _r = (cpu.D[%d] & 0xFFFF) * RD16(cpu.A[%d]); cpu.D[%d] = _r; uint16_t _x = cpu.SR & 0x0010; cpu.SR &= ~0x000F; cpu.SR |= _x; if (_r == 0) cpu.SR |= 0x0004; if (_r & 0x80000000) cpu.SR |= 0x0008; cpu.cycles += 38; }' % (d, a, d))
+            continue
+        m=re.match(r'adda\.l\s+d([0-7]),\s*a([0-7])$', op)
+        if m:
+            d,a=int(m.group(1)),int(m.group(2))
+            out.append('  cpu.A[%d] += cpu.D[%d]; cpu.cycles += 2;' % (a, d))
+            continue
+        m=re.match(r'suba\.l\s+#\$([0-9a-fA-F]+),\s*a([0-7])$', op)
+        if m:
+            imm=int(m.group(1),16); a=int(m.group(2))
+            out.append('  cpu.A[%d] -= 0x%X; cpu.cycles += 2;' % (a, imm))
+            continue
+        m=re.match(r'suba\.w\s+d([0-7]),\s*a([0-7])$', op)
+        if m:
+            d,a=int(m.group(1)),int(m.group(2))
+            out.append('  cpu.A[%d] -= (uint32_t)(int32_t)(int16_t)(cpu.D[%d] & 0xFFFF); cpu.cycles += 2;' % (a, d))
+            continue
+        m=re.match(r'suba\.w\s+#\$([0-9a-fA-F]+),\s*a([0-7])$', op)
+        if m:
+            imm=int(m.group(1),16); a=int(m.group(2))
+            v=imm if imm<0x8000 else imm-0x10000
+            out.append('  cpu.A[%d] -= (%d); cpu.cycles += 2;' % (a, v))
+            continue
+        m=re.match(r'adda\.w\s+(-)?\$([0-9a-fA-F]+)\.w,\s*a([0-7])$', op)
+        if m:
+            neg=m.group(1) is not None; n=int(m.group(2),16); a=int(m.group(3))
+            ea=(0xFF0000+(0x10000-n)) if neg or n>=0x8000 else n
+            out.append('  cpu.A[%d] += (uint32_t)(int32_t)(int16_t)RD16(0x%X); cpu.cycles += 2;' % (a, ea))
+            continue
+        m=re.match(r'cmpa\.w\s+a([0-7]),\s*a([0-7])$', op)
+        if m:
+            s,a=int(m.group(1)),int(m.group(2))
+            out.append('  { cpu.cycles += 2; cmpa_flags32(cpu.A[%d], (int32_t)(int16_t)(cpu.A[%d] & 0xFFFF)); }' % (a, s))
+            continue
+        m=re.match(r'cmpa\.l\s+a([0-7]),\s*a([0-7])$', op)
+        if m:
+            s,a=int(m.group(1)),int(m.group(2))
+            out.append('  { cpu.cycles += 2; cmpa_flags32(cpu.A[%d], (int32_t)cpu.A[%d]); }' % (a, s))
+            continue
         raise AssertionError('unhandled op: '+op)
     out.append('}')
 open(dst,'w').write('\n'.join(out)+'\n')
