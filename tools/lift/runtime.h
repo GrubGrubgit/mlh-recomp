@@ -35,4 +35,5 @@ static inline void and_flags16(uint16_t r){ uint16_t x=cpu.SR&0x0010; cpu.SR&=~0
 static inline void or_flags16(uint16_t r){ uint16_t x=cpu.SR&0x0010; cpu.SR&=~0x000F; cpu.SR|=x; if(r==0)cpu.SR|=0x0004; if(r&0x8000)cpu.SR|=0x0008; }
 // EOR word logic (HW): X=N=result MSB, V=C=0.
 static inline void eor_flags16(uint16_t r){ cpu.SR&=~0x000F; if(r&0x8000)cpu.SR|=0x0018; if(r==0)cpu.SR|=0x0004; }
+static inline void sub_flags8(uint8_t d, uint8_t s, uint8_t *out){ uint8_t r=d-s; cpu.SR&=~0x001F; if(d<s)cpu.SR|=0x0011; if((((d^s))&(d^r)&0x80)!=0)cpu.SR|=0x0002; if((int8_t)r<0)cpu.SR|=0x0008; if(r==0)cpu.SR|=0x0004; *out=r; }
 #endif
