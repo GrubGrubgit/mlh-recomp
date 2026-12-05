@@ -877,6 +877,32 @@ for e in entries:
             imm=int(m.group(1),16)&0xFFFF
             out.append('  cpu.SR &= 0x%X; cpu.cycles += 8;' % imm)
             continue
+        m=re.match(r'lsr\.b\s+#\$([0-9a-fA-F]+),\s*d([0-7])$', op)
+        if m:
+            cnt=int(m.group(1),16); d=int(m.group(2))
+            if cnt==0: cnt=8
+            out.append('  { uint8_t _v = cpu.D[%d] & 0xFF; uint32_t _lo = (_v >> (%d-1)) & 1; uint8_t _r = _v >> %d; cpu.D[%d] = (cpu.D[%d] & 0xFFFFFF00) | _r; cpu.SR &= ~0x001F; if (_lo) cpu.SR |= 0x0011; if (_r == 0) cpu.SR |= 0x0004; cpu.cycles += 2; }' % (d, cnt, cnt, d, d))
+            continue
+        m=re.match(r'asl\.w\s+#\$([0-9a-fA-F]+),\s*d([0-7])$', op)
+        if m:
+            cnt=int(m.group(1),16); d=int(m.group(2))
+            if cnt==0: cnt=8
+            pmask=(((1<<(cnt+1))-1) << (16-cnt-1)) & 0xFFFF
+            out.append('  { uint16_t _v = cpu.D[%d] & 0xFFFF; uint32_t _lo = (_v >> (16-%d)) & 1; uint16_t _r = (_v << %d) & 0xFFFF; cpu.D[%d] = (cpu.D[%d] & 0xFFFF0000) | _r; uint16_t _w = _v & 0x%X; cpu.SR &= ~0x001F; if (_lo) cpu.SR |= 0x0011; if (_w != 0 && _w != 0x%X) cpu.SR |= 0x0002; if ((int16_t)_r < 0) cpu.SR |= 0x0008; if (_r == 0) cpu.SR |= 0x0004; cpu.cycles += 2; }' % (d, cnt, cnt, d, d, pmask, pmask))
+            continue
+        m=re.match(r'asl\.l\s+#\$([0-9a-fA-F]+),\s*d([0-7])$', op)
+        if m:
+            cnt=int(m.group(1),16); d=int(m.group(2))
+            if cnt==0: cnt=8
+            pmask=(((1<<(cnt+1))-1) << (32-cnt-1)) & 0xFFFFFFFF
+            out.append('  { uint32_t _v = cpu.D[%d]; uint32_t _lo = (_v >> (32-%d)) & 1; uint32_t _r = _v << %d; cpu.D[%d] = _r; uint32_t _w = _v & 0x%X; cpu.SR &= ~0x001F; if (_lo) cpu.SR |= 0x0011; if (_w != 0 && _w != 0x%X) cpu.SR |= 0x0002; if ((int32_t)_r < 0) cpu.SR |= 0x0008; if (_r == 0) cpu.SR |= 0x0004; cpu.cycles += 2; }' % (d, cnt, cnt, d, pmask, pmask))
+            continue
+        m=re.match(r'asr\.w\s+#\$([0-9a-fA-F]+),\s*d([0-7])$', op)
+        if m:
+            cnt=int(m.group(1),16); d=int(m.group(2))
+            if cnt==0: cnt=8
+            out.append('  { uint16_t _v = cpu.D[%d] & 0xFFFF; uint32_t _lo = (_v >> (%d-1)) & 1; uint16_t _r = (uint16_t)((int16_t)_v >> %d); cpu.D[%d] = (cpu.D[%d] & 0xFFFF0000) | _r; cpu.SR &= ~0x001F; if (_lo) cpu.SR |= 0x0011; if ((int16_t)_r < 0) cpu.SR |= 0x0008; if (_r == 0) cpu.SR |= 0x0004; cpu.cycles += 2; }' % (d, cnt, cnt, d, d))
+            continue
         raise AssertionError('unhandled op: '+op)
     out.append('}')
 open(dst,'w').write('\n'.join(out)+'\n')
