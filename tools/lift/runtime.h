@@ -1,0 +1,18 @@
+#ifndef MLH_RUNTIME_H
+#define MLH_RUNTIME_H
+#include <stdint.h>
+#include <stdio.h>
+// Explicit 68k CPU state (static lift, portable C). Field names match interp cpu (d/a/sr) via macros.
+typedef struct { uint32_t D[8]; uint32_t A[8]; uint32_t PC; uint16_t SR; long cycles; } cpu_t;
+extern cpu_t cpu;
+extern uint8_t *MEM;
+static inline uint8_t RD8(uint32_t a){ return MEM[a & 0xFFFFFF]; }
+static inline uint16_t RD16(uint32_t a){ return (MEM[a&0xFFFFFF]<<8)|MEM[(a+1)&0xFFFFFF]; }
+static inline uint32_t RD32(uint32_t a){ return (RD16(a)<<16)|RD16(a+2); }
+static inline void WR8(uint32_t a,uint8_t v){ if((a&0xFFFFFF)>=0x200000) MEM[a&0xFFFFFF]=v; }
+static inline void WR16(uint32_t a,uint16_t v){ WR8(a,v>>8); WR8(a+1,v&0xFF); }
+static inline void WR32(uint32_t a,uint32_t v){ WR16(a,v>>16); WR16(a+2,v&0xFFFF); }
+// MOVE semantics (HW): V=0 C=0, X preserved, N/Z by result. Matches interp set_f(86,0)+set_f(67,0)+set_nz.
+static inline void move_flags16(uint16_t r){ cpu.SR &= ~0x0003; if(r==0) cpu.SR|=0x0004; else cpu.SR&=~0x0004; if(r&0x8000) cpu.SR|=0x0008; else cpu.SR&=~0x0008; }
+static inline void move_flags32(uint32_t r){ cpu.SR &= ~0x0003; if(r==0) cpu.SR|=0x0004; else cpu.SR&=~0x0004; if(r&0x80000000) cpu.SR|=0x0008; else cpu.SR&=~0x0008; }
+#endif
