@@ -34,6 +34,19 @@ for e in entries:
         if op=='nop':
             out.append('  cpu.cycles += 2;')
             continue
+        m=re.match(r'lea\.l\s+\$([0-9a-fA-F]+)\.w,\s*a([0-7])$', op)
+        if m:
+            addr=int(m.group(1),16); a=int(m.group(2))
+            ea=addr if addr<0x8000 else 0xFF0000+addr
+            out.append('  cpu.A[%d] = 0x%X; cpu.cycles += 4;' % (a, ea))
+            continue
+        m=re.match(r'clr\.l\s+\(a([0-7])\)(\+)?$', op)
+        if m:
+            a=int(m.group(1)); post=m.group(2)
+            out.append('  WR32(cpu.A[%d], 0); cpu.SR &= ~0x000F; cpu.SR |= 0x0004; cpu.cycles += 4;' % a)
+            if post:
+                out.append('  cpu.A[%d] += 4;' % a)
+            continue
         if op=='rts':
             out.append('  return;')
             continue
