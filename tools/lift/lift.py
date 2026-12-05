@@ -2999,6 +2999,22 @@ for e in entries:
             continue
         raise AssertionError('unhandled op: '+op)
     out.append('}')
+_used_top=set()  # v22_deadtop_20261206: drop _top aliases no goto references
+# v22b_deadtop_fix_20261206: plain-token scan (no regex escaping pitfalls)
+for _ln in out:
+    _g=_ln.find('goto ')
+    if _g>=0:
+        _tok=_ln[_g+5:].split()
+        if _tok:
+            _tok=_tok[0].rstrip(';')
+            if _tok.endswith('_top'):
+                _used_top.add(_tok)
+def _keep_top(_ln):
+    _s=_ln.strip()
+    if _s.endswith('_top:;') and ' ' not in _s:
+        return _s[:-2] in _used_top
+    return True
+out=[_ln for _ln in out if _keep_top(_ln)]
 open(dst,'w').write('\n'.join(out)+'\n')
 print('lifted', len(entries), 'entries ->', dst)
 
