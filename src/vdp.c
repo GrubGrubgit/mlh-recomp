@@ -13,6 +13,7 @@ uint32_t vdp_addr_latch = 0;
 long vdp_frames = 0;
 long vdp_dump_at = -1;
 long vdp_n_ctrl = 0, vdp_n_datawr = 0, vdp_n_datard = 0, vdp_n_dma = 0;
+long vdp_dma_dest[16] = {0};
 uint32_t vdp_status(void) {
   unsigned long long s = vdp_steps();
   unsigned long long line = (s / 2001) % 262;
@@ -67,7 +68,12 @@ static void vdp_dma(void) {
   } else {
     uint32_t srcw = (uint32_t)vdp_regs[23] << 16 | (uint32_t)vdp_regs[22] << 8 | vdp_regs[21];
     for (uint32_t i = 0; i < n; i++) {
-      vdp_word_to_vram(vdp_addr, (uint16_t)vdp_bus_read16(srcw * 2));
+      uint16_t wv = (uint16_t)vdp_bus_read16(srcw * 2);
+      switch (vdp_cd & 0xF) {
+        case 3: vdp_cram[(vdp_addr / 2) & 63] = wv; break;
+        case 5: vdp_vsram[(vdp_addr / 2) & 63] = wv; break;
+        default: vdp_word_to_vram(vdp_addr, wv); break;
+      }
       vdp_addr += vdp_regs[15];
       srcw = (srcw + 1) & 0xFFFFFF;
     }
@@ -77,6 +83,7 @@ static void vdp_dma(void) {
   }
   vdp_regs[19] = 0;
   vdp_regs[20] = 0;
+  vdp_dma_dest[vdp_cd & 0xF]++;
   vdp_cd &= 0xF;
   vdp_n_dma++;
   if (vdp_log_win()) { vdp_log_open(); if (vdp_log_fp) fprintf(vdp_log_fp, "f=%ld DMA t=%02x addr=%06x len=%d\n", vdp_frames, 0, (unsigned)vdp_addr, 0); }
@@ -153,6 +160,7 @@ void vdp_dump_sites(void) {
   int i;
   for (i = 0; i < 8; i++) printf("lastctrl[%d] f=%ld pc=%06x v=%04x\n", i, last_ctrl_frame[i], last_ctrl_pc[i], last_ctrl_val[i]);
   printf("irq=%ld\n", vdp_n_irq);
+  { int q; for (q = 0; q < 16; q++) if (vdp_dma_dest[q]) printf("dmadest[%d]=%ld\n", q, vdp_dma_dest[q]); }
 }
 void vdp_dump(const char *path) {
   FILE *f = fopen(path, "wb");

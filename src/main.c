@@ -37,7 +37,7 @@ int main(int argc, char **argv) {
       for (k = 0; k < 8; k++) printf("d%d=%08x ", k, cpu.d[k]); printf("\n");
       for (k = 0; k < 8; k++) printf("a%d=%08x ", k, cpu.a[k]); printf("\n");
       printf("sr=%04x usp=%08x\n", cpu.sr, usp_val);
-      { int q; for (q=-0x88;q<=0x88;q+=4) printf("sp%+x=%08x\n", q, mread32(cpu.a[7]+q)); } } }
+           { int q; for (q=-0x88;q<=0x88;q+=4) printf("sp%+x=%08x\n", q, mread32(cpu.a[7]+q)); } } }
   if (trace_fp) fclose(trace_fp);
   vdp_dump_sites();
     printf("vdp frames=%ld ctrl=%ld datawr=%ld datard=%ld dma=%ld", vdp_frames, vdp_n_ctrl, vdp_n_datawr, vdp_n_datard, vdp_n_dma); putchar(10);

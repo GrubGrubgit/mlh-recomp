@@ -128,10 +128,6 @@ static void do_irq(int level, uint32_t vec_addr) {
 void exec_one(void) {
   uint32_t pc0 = cpu.pc & 0xFFFFFF;
   extern long vdp_frames;
-  static unsigned h[256];
-  static int hdone = 0;
-  if (vdp_frames >= 400 && vdp_frames <= 410) h[(cpu.pc >> 8) & 0xFF]++;
-  if (!hdone && vdp_frames > 410) { hdone = 1; int q; for (q = 0; q < 256; q++) if (h[q]) printf("pchist %02x=%u\n", q, h[q]); }
   if (trace_fp && steps >= (uint64_t)trace_start) {
     fprintf(trace_fp, "%06x\n", pc0);
     if ((steps & 0xFFFFF) == 0 && ftell(trace_fp) > 536870912L) {
