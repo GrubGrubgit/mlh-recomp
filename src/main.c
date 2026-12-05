@@ -40,6 +40,15 @@ int main(int argc, char **argv) {
       printf("sr=%04x usp=%08x\n", cpu.sr, usp_val);
            { int q; for (q=-0x88;q<=0x88;q+=4) printf("sp%+x=%08x\n", q, mread32(cpu.a[7]+q)); } } }
   if (trace_fp) fclose(trace_fp);
+  { extern unsigned char pc_hist[1<<20];
+    FILE *hf = fopen("/data/data/com.termux/files/home/storage/AiAgent/mutant-league/scratch/pc-ours-play.txt", "w");
+    if (hf) {
+      long n=0; for (long q=0;q<(1<<20);q++) if (pc_hist[q]) n++;
+      fprintf(hf, "# ours-playcomprun mash 1.2B steps, entries=%ld\n", n);
+      for (long q=0;q<(1<<20);q++) if (pc_hist[q]) fprintf(hf, "%x\t1\n", q<<1);
+      fclose(hf);
+    }
+  }
   vdp_dump_sites();
     printf("vdp frames=%ld ctrl=%ld datawr=%ld datard=%ld dma=%ld", vdp_frames, vdp_n_ctrl, vdp_n_datawr, vdp_n_datard, vdp_n_dma); putchar(10);
   printf("steps=%ld pc=%06x sp=%08x stop=%d %s\n", i, cpu.pc & 0xFFFFFF, cpu.a[7], stop_flag, stop_msg);

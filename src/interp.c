@@ -7,6 +7,7 @@ uint64_t steps = 0;
 unsigned long long vdp_steps(void) { return steps; }
 int stop_flag = 0;
 char stop_msg[256];
+unsigned char pc_hist[1<<20];
 FILE *trace_fp = 0;
 long trace_start = 0;
 static inline void write_sr(uint32_t v) { v &= 0xFFFF; int o = (cpu.sr >> 13) & 1, n = (v >> 13) & 1; if (o != n) { uint32_t tmp = cpu.a[7]; cpu.a[7] = usp_val; usp_val = tmp; } cpu.sr = v; }
@@ -127,6 +128,7 @@ static void do_irq(int level, uint32_t vec_addr) {
 }
 void exec_one(void) {
   uint32_t pc0 = cpu.pc & 0xFFFFFF;
+  if (pc0 < 0x200000) pc_hist[pc0>>1] = 1;
   extern long vdp_frames;
   if (trace_fp && steps >= (uint64_t)trace_start) {
     fprintf(trace_fp, "%06x\n", pc0);
