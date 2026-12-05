@@ -2666,6 +2666,66 @@ for e in entries:
             s,d=int(m.group(1)),int(m.group(2))
             out.append('  { divs_w(&cpu.D[%d], (int16_t)(cpu.D[%d] & 0xFFFF)); cpu.cycles += 140; }' % (d, s))
             continue
+        m=re.match(r'lsl\.l\s+d([0-7]),\s*d([0-7])$', op)
+        if m:
+            c,d=int(m.group(1)),int(m.group(2))
+            out.append('  { lsl_dyn(&cpu.D[%d], cpu.D[%d], 2); cpu.cycles += 2*(cpu.D[%d]&63)+4; }' % (d, c, c))
+            continue
+        m=re.match(r'lsl\.w\s+d([0-7]),\s*d([0-7])$', op)
+        if m:
+            c,d=int(m.group(1)),int(m.group(2))
+            out.append('  { lsl_dyn(&cpu.D[%d], cpu.D[%d], 1); cpu.cycles += 2*(cpu.D[%d]&63)+2; }' % (d, c, c))
+            continue
+        m=re.match(r'lsr\.l\s+d([0-7]),\s*d([0-7])$', op)
+        if m:
+            c,d=int(m.group(1)),int(m.group(2))
+            out.append('  { lsr_dyn(&cpu.D[%d], cpu.D[%d], 2); cpu.cycles += 2*(cpu.D[%d]&63)+4; }' % (d, c, c))
+            continue
+        m=re.match(r'lsr\.w\s+d([0-7]),\s*d([0-7])$', op)
+        if m:
+            c,d=int(m.group(1)),int(m.group(2))
+            out.append('  { lsr_dyn(&cpu.D[%d], cpu.D[%d], 1); cpu.cycles += 2*(cpu.D[%d]&63)+2; }' % (d, c, c))
+            continue
+        m=re.match(r'asl\.l\s+d([0-7]),\s*d([0-7])$', op)
+        if m:
+            c,d=int(m.group(1)),int(m.group(2))
+            out.append('  { asl_dyn(&cpu.D[%d], cpu.D[%d], 2); cpu.cycles += 2*(cpu.D[%d]&63)+4; }' % (d, c, c))
+            continue
+        m=re.match(r'asl\.w\s+d([0-7]),\s*d([0-7])$', op)
+        if m:
+            c,d=int(m.group(1)),int(m.group(2))
+            out.append('  { asl_dyn(&cpu.D[%d], cpu.D[%d], 1); cpu.cycles += 2*(cpu.D[%d]&63)+2; }' % (d, c, c))
+            continue
+        m=re.match(r'asr\.l\s+d([0-7]),\s*d([0-7])$', op)
+        if m:
+            c,d=int(m.group(1)),int(m.group(2))
+            out.append('  { asr_dyn(&cpu.D[%d], cpu.D[%d], 2); cpu.cycles += 2*(cpu.D[%d]&63)+4; }' % (d, c, c))
+            continue
+        m=re.match(r'ror\.l\s+d([0-7]),\s*d([0-7])$', op)
+        if m:
+            c,d=int(m.group(1)),int(m.group(2))
+            out.append('  { ror_dyn(&cpu.D[%d], cpu.D[%d], 2); cpu.cycles += 2*(cpu.D[%d]&63)+4; }' % (d, c, c))
+            continue
+        m=re.match(r'addx\.l\s+d([0-7]),\s*d([0-7])$', op)
+        if m:
+            s,d=int(m.group(1)),int(m.group(2))
+            out.append('  { addx_dyn(&cpu.D[%d], cpu.D[%d], 2); cpu.cycles += 4; }' % (d, s))
+            continue
+        m=re.match(r'subx\.l\s+d([0-7]),\s*d([0-7])$', op)
+        if m:
+            s,d=int(m.group(1)),int(m.group(2))
+            out.append('  { subx_dyn(&cpu.D[%d], cpu.D[%d], 2); cpu.cycles += 4; }' % (d, s))
+            continue
+        m=re.match(r'subx\.b\s+d([0-7]),\s*d([0-7])$', op)
+        if m:
+            s,d=int(m.group(1)),int(m.group(2))
+            out.append('  { subx_dyn(&cpu.D[%d], cpu.D[%d], 0); cpu.cycles += 2; }' % (d, s))
+            continue
+        m=re.match(r'sbcd\.b\s+d([0-7]),\s*d([0-7])$', op)
+        if m:
+            s,d=int(m.group(1)),int(m.group(2))
+            out.append('  { sbcd_8(&cpu.D[%d], cpu.D[%d]); cpu.cycles += 2; }' % (d, s))
+            continue
         raise AssertionError('unhandled op: '+op)
     out.append('}')
 open(dst,'w').write('\n'.join(out)+'\n')
@@ -2688,3 +2748,5 @@ print('lifted', len(entries), 'entries ->', dst)
 # v9u_dispatch_20261206
 
 # v9v_div_20261206
+
+# v9w_shiftx_20261206
