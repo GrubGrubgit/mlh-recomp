@@ -192,6 +192,7 @@ void ram_dump(long fr) {
 }
 void vdp_on_frame(void) {
   vdp_frames++;
+  sound_frame();
   io_script_frame(vdp_frames);
   vdp_n_irq++;
   if (vdp_frames % 100 == 0)

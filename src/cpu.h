@@ -24,6 +24,14 @@ void io_control_write(int p, uint8_t v);
 uint8_t io_data_read(int p);
 uint8_t io_control_read(int p);
 void io_script_load(const char *path);
+void sound_init(void);
+void sound_frame(void);
+uint8_t sound_z80_read(uint32_t loc);
+void sound_z80_write(uint32_t loc, uint8_t v);
+uint8_t sound_busreq_read(void);
+void sound_busreq_write(uint8_t v);
+uint8_t sound_reset_read(void);
+void sound_reset_write(uint8_t v);
 void io_script_frame(long frame);
 extern long vdp_frames;
 extern long vdp_dump_at;
@@ -39,8 +47,11 @@ static inline uint32_t mread8(uint32_t a) {
   if (a == 0xA1000A || a == 0xA1000B) return io_control_read(1);
   if (a == 0xA1000C || a == 0xA1000D) return io_control_read(2);
   if (a >= 0xC00000 && a < 0xC00008) { uint32_t w; if ((a & 7) < 4) w = vdp_data_read(); else w = vdp_status(); return (a & 1) ? (w & 0xFF) : ((w >> 8) & 0xFF); }
-  if (a >= 0xC00008 && a < 0xC00020) return 0; // HV/PSG/test: ignored (no sound yet)
-  if (a >= 0xA00000 && a < 0xFF0000) return 0;
+  if (a >= 0xC00008 && a < 0xC00020) return 0; // HV/PSG/test: PSG discarded (muted timing model), HV open
+  if ((a & 0xFFFFFE) == 0xA11100) return sound_busreq_read();
+  if ((a & 0xFFFFFE) == 0xA11200) return sound_reset_read();
+  if (a >= 0xA00000 && a < 0xA10000) return sound_z80_read(a & 0xFFFF);
+  if (a >= 0xA10000 && a < 0xFF0000) return 0;
   return mem[a];
 }
 static inline uint32_t mread16(uint32_t a) {
@@ -49,8 +60,11 @@ static inline uint32_t mread16(uint32_t a) {
     if ((a & 7) < 4) return vdp_data_read();
     return vdp_status();
   }
+  if ((a & 0xFFFFFE) == 0xA11100) return ((uint32_t)sound_busreq_read() << 8) | 0xFF;
+  if ((a & 0xFFFFFE) == 0xA11200) return ((uint32_t)sound_reset_read() << 8) | 0xFF;
   if (a >= 0xA10000 && a <= 0xA1000F) return ((uint32_t)mread8(a) << 8) | mread8(a + 1);
-  if (a >= 0xA00000 && a < 0xFF0000) return 0;
+  if (a >= 0xA00000 && a < 0xA10000) return ((uint32_t)sound_z80_read(a & 0xFFFF) << 8) | sound_z80_read((a + 1) & 0xFFFF);
+  if (a >= 0xA10000 && a < 0xFF0000) return 0;
   return ((uint32_t)mem[a] << 8) | mem[a + 1];
 }
 static inline uint32_t mread32(uint32_t a) {
@@ -66,16 +80,22 @@ static inline void mwrite8(uint32_t a, uint32_t v) {
   if (a == 0xA1000A || a == 0xA1000B) { io_control_write(1, (uint8_t)v); return; }
   if (a == 0xA1000C || a == 0xA1000D) { io_control_write(2, (uint8_t)v); return; }
   if (a >= 0xC00000 && a < 0xC00008) { uint16_t w = ((uint16_t)v << 8) | (v & 0xFF); if ((a & 7) < 4) vdp_data_write(w); else vdp_control_write(w); return; }
-  if (a >= 0xC00008 && a < 0xC00020) return; // HV/PSG/test: ignored (no sound yet)
-  if (a >= 0xA00000 && a < 0xFF0000) return;
+  if (a >= 0xC00008 && a < 0xC00020) return; // HV/PSG/test: PSG discarded (muted timing model)
+  if ((a & 0xFFFFFE) == 0xA11100) { sound_busreq_write((uint8_t)v); return; }
+  if ((a & 0xFFFFFE) == 0xA11200) { sound_reset_write((uint8_t)v); return; }
+  if (a >= 0xA00000 && a < 0xA10000) { sound_z80_write(a & 0xFFFF, (uint8_t)v); return; }
+  if (a >= 0xA10000 && a < 0xFF0000) return;
   mem[a] = v & 0xFF;
 }
 static inline void mwrite16(uint32_t a, uint32_t v) {
   a &= 0xFFFFFF;
   if (a < 0x200000) return;
   if (a >= 0xC00000 && a < 0xC00008) { if ((a & 7) < 4) vdp_data_write((uint16_t)v); else vdp_control_write((uint16_t)v); return; }
+  if ((a & 0xFFFFFE) == 0xA11100) { sound_busreq_write((uint8_t)(v >> 8)); return; }
+  if ((a & 0xFFFFFE) == 0xA11200) { sound_reset_write((uint8_t)(v >> 8)); return; }
   if (a >= 0xA10000 && a <= 0xA1000F) { mwrite8(a, v >> 8); mwrite8(a + 1, v); return; }
-  if (a >= 0xA00000 && a < 0xFF0000) return;
+  if (a >= 0xA00000 && a < 0xA10000) { sound_z80_write(a & 0xFFFF, (uint8_t)(v >> 8)); sound_z80_write((a + 1) & 0xFFFF, (uint8_t)v); return; }
+  if (a >= 0xA10000 && a < 0xFF0000) return;
   mem[a] = (v >> 8) & 0xFF; mem[a + 1] = v & 0xFF;
 }
 static inline void mwrite32(uint32_t a, uint32_t v) {
