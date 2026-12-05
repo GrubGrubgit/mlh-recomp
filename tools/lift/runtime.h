@@ -15,4 +15,9 @@ static inline void WR32(uint32_t a,uint32_t v){ WR16(a,v>>16); WR16(a+2,v&0xFFFF
 // MOVE semantics (HW): V=0 C=0, X preserved, N/Z by result. Matches interp set_f(86,0)+set_f(67,0)+set_nz.
 static inline void move_flags16(uint16_t r){ cpu.SR &= ~0x0003; if(r==0) cpu.SR|=0x0004; else cpu.SR&=~0x0004; if(r&0x8000) cpu.SR|=0x0008; else cpu.SR&=~0x0008; }
 static inline void move_flags32(uint32_t r){ cpu.SR &= ~0x0003; if(r==0) cpu.SR|=0x0004; else cpu.SR&=~0x0004; if(r&0x80000000) cpu.SR|=0x0008; else cpu.SR&=~0x0008; }
+// CMP (X preserved, N/Z/V/C by dst-src)
+static inline void cmp_flags8(uint8_t d, uint8_t s){ uint8_t r=d-s; cpu.SR&=~0x000F; if((int8_t)r<0)cpu.SR|=0x0008; if(r==0)cpu.SR|=0x0004; if(((d^s)&(d^r)&0x80)!=0)cpu.SR|=0x0002; if(d<s)cpu.SR|=0x0001; }
+static inline void cmp_flags16(uint16_t d, uint16_t s){ uint16_t r=d-s; cpu.SR&=~0x000F; if((int16_t)r<0)cpu.SR|=0x0008; if(r==0)cpu.SR|=0x0004; if(((d^s)&(d^r)&0x8000)!=0)cpu.SR|=0x0002; if(d<s)cpu.SR|=0x0001; }
+static inline void tst_flags16(uint16_t v){ cpu.SR&=~0x000F; if((int16_t)v<0)cpu.SR|=0x0008; if(v==0)cpu.SR|=0x0004; }
+static inline void tst_flags8(uint8_t v){ cpu.SR&=~0x000F; if((int8_t)v<0)cpu.SR|=0x0008; if(v==0)cpu.SR|=0x0004; }
 #endif
