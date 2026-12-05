@@ -138,7 +138,9 @@ def jmp_base(op):
 
 
 def abs_target(op):
-    m = re.search(r"\$([0-9a-fA-F]+)$", op)
+    # mirror emit.ctl_target: absolutes may carry .b/.w/.l or (pc) suffixes
+    # (capstone d16(PC) prints the true absolute target).
+    m = re.search(r"\$([0-9a-fA-F]+)(?:\.[bwl])?(?:\(pc\))?$", op)
     if m:
         return int(m.group(1), 16)
     return None
