@@ -2,6 +2,7 @@
 #define MLH_RUNTIME_H
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 // Explicit 68k CPU state (static lift, portable C). Field names match interp cpu (d/a/sr) via macros.
 typedef struct { uint32_t D[8]; uint32_t A[8]; uint32_t PC; uint16_t SR; long cycles; } cpu_t;
 extern cpu_t cpu;
@@ -56,4 +57,6 @@ static inline void addx_dyn(uint32_t *pd, uint32_t s, int sz){ uint32_t W=sz==2?
 static inline void subx_dyn(uint32_t *pd, uint32_t s, int sz){ uint32_t W=sz==2?32:(sz==1?16:8); uint32_t M=W==32?0xFFFFFFFFU:((1U<<W)-1); uint32_t S=1U<<(W-1); uint32_t d=*pd&M; s&=M; uint64_t w=(uint64_t)d-(uint64_t)s-((cpu.SR>>4)&1); uint32_t r=(uint32_t)w&M; cpu.SR&=~0x001B; if((w>>W)!=0)cpu.SR|=0x0011; if(r&S)cpu.SR|=0x0008; if((((d^s))&(d^r))&S)cpu.SR|=0x0002; if(r)cpu.SR&=~0x0004; *pd=(*pd&~M)|r; }
 // SBCD Dx,Dy (BCD Dy-Dx-X; oracle m68k.cpu sbcd_dx_dy).
 static inline void sbcd_8(uint32_t *pd, uint32_t s){ uint32_t d=*pd&0xFF; s&=0xFF; uint32_t x=(cpu.SR>>4)&1; uint8_t lo=(d&0xF)-(s&0xF)-x; uint32_t corf=(lo>0xF)?6:0; uint16_t t=d-s-x; uint32_t Cc=(t>>8)&1; uint32_t res=t&0xFF; uint32_t k=Cc?(corf|0x60):corf; uint16_t t2=res-k; uint32_t res2=t2&0xFF; uint32_t XC=Cc?1:((t2>>8)&1); cpu.SR&=~0x001B; if(XC)cpu.SR|=0x0011; if((res2>>7)&1)cpu.SR|=0x0008; if((((res^k)&(res^res2))>>7)&1)cpu.SR|=0x0002; if(res2)cpu.SR&=~0x0004; *pd=(*pd&~0xFF)|res2; }
+// LIFT-TRAP: the original ROM executes an illegal/unreachable instruction here.
+static inline void lift_trap(void){ fprintf(stderr, "LIFT-TRAP\n"); abort(); }
 #endif

@@ -1,0 +1,241 @@
+"""whole.py v1: closure-based honest survey + dispatch seeding for whole-function lift.
+
+Coverage unit = per-fn CONTROL-FLOW CLOSURE over walk's code dict:
+  worklist=[fn]; follow bcc/jsr/dbra targets + linear flow; follow bra/jmp-label
+  targets in-range (no linear continuation past them); jmp-pc-idx pushes its
+  ROM-table entries; rts/rte/rtr/trapv/illegal end paths; jsr-indirect continues
+  linear; jmp-indirect ends path.
+Code in a fn's range NOT in its closure (dead islands, cov noise, tables) is
+TRIAGE (reported, dispositioned) - not a blocker. Unreachable code can't fail.
+
+L1-gate safe: all seeds live here; traverse.py untouched.
+"""
+import sys
+import re
+sys.path.insert(0, "mlh-disasm/tools")
+import traverse
+import disasm
+import capstone as cs
+
+rom = open(traverse.ROM_PATH, "rb").read()
+names = traverse.load_names()
+LAB = sorted([a for a in names if a >= 0x200])
+ENDOF = {a: LAB[i + 1] for i, a in enumerate(LAB[:-1])}
+LAST_END = len(rom)
+
+
+def base_seeds():
+    seeds = set(LAB)
+    for i in range(0, 0x100, 4):
+        v = int.from_bytes(rom[i:i + 4], "big")
+        if v % 2 == 0 and 0x200 <= v < len(rom):
+            seeds.add(v)
+    seeds.update(traverse.DATA_RANGES_RESUME)
+    for cov in ["scratch/cov-hockey.txt", "scratch/cov-play.txt"]:
+        try:
+            f = open(cov)
+        except OSError:
+            continue
+        for ln in f:
+            s = ln.strip().split()
+            if len(s) == 2:
+                try:
+                    a = int(s[0], 16)
+                except ValueError:
+                    continue
+                if 0x200 <= a < len(rom):
+                    seeds.add(a)
+    return seeds
+
+
+MD = cs.Cs(cs.CS_ARCH_M68K, cs.CS_MODE_BIG_ENDIAN)
+
+
+def sweep(fn, end):
+    out = {}
+    for ins in MD.disasm(rom[fn:end], fn):
+        if ins.address >= end:
+            break
+        out[ins.address] = ins
+    return out
+
+
+TABLE_SITES = [
+    (0x16f28, 0x16f28, 0x16faa, None),
+    (0x16fb4, 0x16fb4, 0x17036, None),
+    (0x17040, 0x17040, 0x170c0, None),
+    (0x170c6, 0x170c6, 0x17158, None),
+    (0x1715e, 0x1715e, 0x17296, 0x17296 + 256),  # channels_tick: 128 states
+    (0x178aa, 0x178c6, 0x178d8, 0x178f0),
+]
+
+EXTRA_SEEDS = [0x14a6a, 0x159b6, 0x1432c, 0x14330, 0x14334, 0x1095e]
+
+# jmp-pc-idx entries per site base: table hits computed in dispatch_entries();
+# non-table sites explicit here (fade bra-table run, Duff span, skip pads).
+EXTRA_ENTRIES = {
+    0x14a6a: [0x14a6a + 2 * k for k in range(8)],
+}
+
+
+def dispatch_entries():
+    """{site_base: [entry addrs]} for every jmp $BASE(pc,dN) site."""
+    ent = dict(EXTRA_ENTRIES)
+    for fn, base, ts, te in TABLE_SITES:
+        if te is None:
+            te = ENDOF[fn]
+        S = sweep(fn, ENDOF[fn])
+        hits = set()
+        for off in range(0, te - ts, 2):
+            w = int.from_bytes(rom[ts + off:ts + off + 2], "big")
+            if w & 0x8000:
+                w -= 0x10000
+            if base + w in S:
+                hits.add(base + w)
+        ent[base] = sorted(hits)
+    for base, span in ((0x159b6, 64), (0x1432c, 16)):
+        fn = max([a for a in LAB if a <= base])
+        S = sweep(fn, ENDOF[fn])
+        ent[base] = sorted([a for a in S if base <= a < base + span])
+    return ent
+
+
+def dispatch_seeds(entries):
+    seeds = set(EXTRA_SEEDS)
+    for v in entries.values():
+        seeds.update(v)
+    return seeds
+
+
+def lift_rx():
+    LSRC = open("mlh-recomp/tools/lift/lift.py").read()
+    LP = []
+    q = chr(39)
+    for m in re.finditer("re.match" + chr(92) + chr(40) + "r" + q, LSRC):
+        st = m.end()
+        en = LSRC.find(q + ", op)", st)
+        if en > st:
+            if chr(10) in LSRC[st:en]:
+                continue
+            LP.append(LSRC[st:en])
+    RX = [re.compile(p) for p in LP]
+    RX.append(re.compile("rts$"))
+    RX.append(re.compile("nop$"))
+    return RX
+
+
+def optext(a, ins):
+    mnem, os = disasm.norm(ins.mnemonic, ins.op_str)
+    os = traverse.pctext(a, ins.size, bytes(ins.bytes), os, ins.mnemonic)
+    return ("%s %s" % (mnem, os)).strip()
+
+
+def jmp_base(op):
+    m = re.match(r"jmp\s+\$([0-9a-fA-F]+)\(pc,d[0-7]\)$", op)
+    if m:
+        return int(m.group(1), 16) & 0xFFFFFF
+    return None
+
+
+def abs_target(op):
+    m = re.search(r"\$([0-9a-fA-F]+)$", op)
+    if m:
+        return int(m.group(1), 16)
+    return None
+
+
+def closure(fn, end, code, entries):
+    """Returns (visited_addrs_in_order, misses=[(addr, op)])."""
+    seen = set()
+    work = [fn]
+    order = []
+    misses = []
+    RX = closure.RX
+    while work:
+        cur = work.pop()
+        if cur in seen or cur not in code or cur < fn or cur >= end:
+            continue
+        seen.add(cur)
+        order.append(cur)
+        ins = code[cur]
+        op = optext(cur, ins)
+        if not any(rx.match(op) for rx in RX):
+            misses.append((cur, op))
+        mn = ins.mnemonic.split(".")[0]
+        raw = ins.mnemonic + " " + ins.op_str
+        if mn in ("rts", "rte", "rtr", "trapv", "illegal"):
+            continue
+        if mn == "jmp" and "(a" in raw and "(pc" not in raw:
+            continue  # jmp (aN): indirect tail, target unknown
+        b = jmp_base(op)
+        if b is not None:
+            for e in entries.get(b, []):
+                work.append(e)
+            continue  # no linear continuation past computed jump
+        if mn in ("bra", "jmp"):
+            t = abs_target(op)
+            if t is not None and fn <= t < end:
+                work.append(t)
+            continue  # no linear continuation past bra/tail-jump
+        if mn in ("bsr", "jsr") or mn in traverse.BRANCH or mn.startswith("db"):
+            t = traverse.follow_target(ins, cur)
+            if t is None:
+                t = abs_target(op)
+            if t is not None and fn <= t < end:
+                work.append(t)
+            nxt = cur + ins.size
+            work.append(nxt)
+            continue
+        work.append(cur + ins.size)
+    return order, misses
+
+
+closure.RX = None
+
+
+def main():
+    closure.RX = lift_rx()
+    entries = dispatch_entries()
+    for b in sorted(entries):
+        print("entries %x: %s" %
+              (b, " ".join("%x" % e for e in entries[b])))
+    seeds = base_seeds() | dispatch_seeds(entries)
+    print("SEEDS:", len(seeds))
+    code = traverse.walk(rom, seeds)
+    print("CODE_INSNS:", len(code))
+    from collections import Counter
+    miss = Counter()
+    badfns = {}
+    visited_all = set()
+    for i, a in enumerate(LAB):
+        end = LAB[i + 1] if i + 1 < len(LAB) else LAST_END
+        order, misses = closure(a, end, code, entries)
+        visited_all.update(order)
+        for c, op in misses:
+            miss[op[:70]] += 1
+        if misses:
+            badfns[a] = misses[0]
+    print("LABELED_FNS:", len(LAB), "LIFTABLE:", len(LAB) - len(badfns),
+          "/", len(LAB))
+    print("UNLIFTABLE_FNS:", len(badfns))
+    for a in sorted(badfns):
+        print("  %x %s BLOCK %s // %s" %
+              (a, names[a], badfns[a][1][:60], hex(badfns[a][0])))
+    if len(sys.argv) > 1 and sys.argv[1] == "verbose":
+        for i, a in enumerate(LAB):
+            end = LAB[i + 1] if i + 1 < len(LAB) else LAST_END
+            order, misses = closure(a, end, code, entries)
+            if misses:
+                print("FN %x %s misses=%d" % (a, names[a], len(misses)))
+                for c, op in misses:
+                    print("    %x %s" % (c, op))
+    print("top blocking patterns:")
+    for k, v in miss.most_common(15):
+        print("  ", v, k)
+    tri = sorted([c for c in code if c >= LAB[0] and c not in visited_all])
+    print("TRIAGE (in-code, in-range, unreachable):", len(tri))
+    print("  sample:", " ".join("%x" % c for c in tri[:30]))
+
+
+if __name__ == "__main__":
+    main()
