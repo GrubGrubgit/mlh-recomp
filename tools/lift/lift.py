@@ -2036,6 +2036,12 @@ for e in entries:
             ix='(int32_t)cpu.D[%d]' % x if L else '(int32_t)(int16_t)(cpu.D[%d] & 0xFFFF)' % x
             out.append('  { uint32_t _v = RD32(cpu.A[%d] + %s); WR32(cpu.A[%d], _v); cpu.cycles += 6; move_flags32(_v); }' % (b, ix, a))
             continue
+        m=re.match(r'move\.w\s+\(a([0-7]),d([0-7])(\.l)?\),\s*\(a([0-7])\)$', op)  # v12_idxload_20261206 (island 0x12efc)
+        if m:
+            b,x,L,a=int(m.group(1)),int(m.group(2)),m.group(3) is not None,int(m.group(4))
+            ix='(int32_t)cpu.D[%d]' % x if L else '(int32_t)(int16_t)(cpu.D[%d] & 0xFFFF)' % x
+            out.append('  { uint16_t _v = RD16(cpu.A[%d] + %s); WR16(cpu.A[%d], _v); cpu.cycles += 6; move_flags16(_v); }' % (b, ix, a))
+            continue
         m=re.match(r'move\.w\s+\(a([0-7]),d([0-7])(\.l)?\),\s*\(a([0-7])\)\+$', op)
         if m:
             b,x,L,a=int(m.group(1)),int(m.group(2)),m.group(3) is not None,int(m.group(4))
