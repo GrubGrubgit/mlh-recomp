@@ -745,6 +745,43 @@ for e in entries:
             ea=(0xFF0000+(0x10000-n)) if neg or n>=0x8000 else n
             out.append('  { uint8_t _r; add_flags8(RD8(0x%X), 0x%X, &_r); WR8(0x%X, _r); cpu.cycles += 4; }' % (ea, imm, ea))
             continue
+        m=re.match(r'link\.w\s+a([0-7]),\s*#\$([0-9a-fA-F]+)$', op)
+        if m:
+            a=int(m.group(1)); imm=int(m.group(2),16)
+            disp=imm if imm<0x8000 else imm-0x10000
+            out.append('  { cpu.A[7] -= 4; WR32(cpu.A[7], cpu.A[%d]); cpu.A[%d] = cpu.A[7]; cpu.A[7] += (%d); cpu.cycles += 4; }' % (a, a, disp))
+            continue
+        m=re.match(r'(jsr|bsr)(\.\w+)?\s+\$([0-9a-fA-F]+)\(pc\)$', op)
+        if m:
+            ta=int(m.group(3),16)
+            assert ta in names, 'jsr(pc) to unknown $%x' % ta
+            out.append('  %s();' % cname(names[ta]))
+            continue
+        m=re.match(r'(btst|bset|bchg|bclr)(\.\w)?\s+#\$(\w+),\s*(-)?\$([0-9a-fA-F]+)\.w$', op)
+        if m:
+            how,bit,neg,n=m.group(1),int(m.group(3),16)&7,m.group(4) is not None,int(m.group(5),16)
+            ea=(0xFF0000+(0x10000-n)) if neg or n>=0x8000 else n
+            if how=='btst':
+                out.append('  { uint8_t _b = RD8(0x%X); if (_b & (1<<%d)) cpu.SR &= ~0x0004; else cpu.SR |= 0x0004; cpu.cycles += 4; }' % (ea, bit))
+            else:
+                upd='_b | (1<<%d)' % bit if how=='bset' else ('_b ^ (1<<%d)' % bit if how=='bchg' else '_b & ~(1<<%d)' % bit)
+                out.append('  { uint8_t _b = RD8(0x%X); if (_b & (1<<%d)) cpu.SR &= ~0x0004; else cpu.SR |= 0x0004; WR8(0x%X, %s); cpu.cycles += 4; }' % (ea, bit, ea, upd))
+            continue
+        m=re.match(r'bset\.l\s+#\$(\w+),\s*d([0-7])$', op)
+        if m:
+            bit=int(m.group(1),16)&31; d=int(m.group(2))
+            out.append('  { if (cpu.D[%d] & (1u<<%d)) cpu.SR &= ~0x0004; else cpu.SR |= 0x0004; cpu.D[%d] |= (1u<<%d); cpu.cycles += 2; }' % (d, bit, d, bit))
+            continue
+        m=re.match(r'bset\s+d([0-7]),\s*(-)?\$([0-9a-fA-F]+)\(a([0-7])\)$', op)
+        if m:
+            dd,neg,n,b=int(m.group(1)),m.group(2) is not None,int(m.group(3),16),int(m.group(4))
+            out.append('  { uint32_t _ea = cpu.A[%d] %s 0x%X; uint8_t _b = RD8(_ea); uint8_t _n = cpu.D[%d] & 7; if (_b & (1u<<_n)) cpu.SR &= ~0x0004; else cpu.SR |= 0x0004; WR8(_ea, _b | (1u<<_n)); cpu.cycles += 4; }' % (b, '-' if neg else '+', n, dd))
+            continue
+        m=re.match(r'clr\.w\s+(-)?\$([0-9a-fA-F]+)\(a([0-7])\)$', op)
+        if m:
+            neg,n,b=m.group(1) is not None,int(m.group(2),16),int(m.group(3))
+            out.append('  WR16(cpu.A[%d] %s 0x%X, 0); cpu.SR &= ~0x000F; cpu.SR |= 0x0004; cpu.cycles += 4;' % (b, '-' if neg else '+', n))
+            continue
         raise AssertionError('unhandled op: '+op)
     out.append('}')
 open(dst,'w').write('\n'.join(out)+'\n')
