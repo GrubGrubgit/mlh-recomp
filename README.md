@@ -2,6 +2,16 @@
 
 Mutant League Hockey static-recomp output (portable C). Built from mlh-disasm; mirrors bm-recomp workflow.
 
+## Product path: static lift (current)
+
+tools/lift (LIFTER.md, runtime.h, lift.py) emits one C function per ROM function into gen/. `make test` builds and runs the fixture tests (v0: leaf PASS). Oracle is the BlastEm fork + ROM.
+
+## Superseded scaffold (NOT product, NOT oracle)
+
+reference-interp-SUPERSEDED/ (moved from src/ 2026-12-06 per owner order): a hand-written 68k interpreter. Never in the plan or spec. Kept in history only; never built, never a parity target.
+
+---
+
 ## Stage 1: 68k interpreter (current)
 
 src/interp.c plus src/cpu.h plus src/main.c: a direct-execution 68k interpreter used as the
