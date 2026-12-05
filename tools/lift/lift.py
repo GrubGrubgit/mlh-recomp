@@ -679,6 +679,26 @@ for e in entries:
             assert ta in names, 'jsr to unknown $%x' % ta
             out.append('  %s();' % cname(names[ta]))
             continue
+        m=re.match(r'neg\.w\s+d([0-7])$', op)
+        if m:
+            d=int(m.group(1))
+            out.append('  { uint16_t _r; sub_flags16(0, cpu.D[%d] & 0xFFFF, &_r); cpu.D[%d] = (cpu.D[%d] & 0xFFFF0000) | _r; cpu.cycles += 4; }' % (d, d, d))
+            continue
+        m=re.match(r'ext\.w\s+d([0-7])$', op)
+        if m:
+            d=int(m.group(1))
+            out.append('  { int16_t _r = (int8_t)(cpu.D[%d] & 0xFF); cpu.D[%d] = (cpu.D[%d] & 0xFFFF0000) | ((uint16_t)_r); cpu.cycles += 4; tst_flags16((uint16_t)_r); }' % (d, d, d))
+            continue
+        m=re.match(r'ext\.l\s+d([0-7])$', op)
+        if m:
+            d=int(m.group(1))
+            out.append('  { int32_t _r = (int16_t)(cpu.D[%d] & 0xFFFF); cpu.D[%d] = (uint32_t)_r; cpu.cycles += 4; tst_flags32((uint32_t)_r); }' % (d, d))
+            continue
+        m=re.match(r'swap\s+d([0-7])$', op)
+        if m:
+            d=int(m.group(1))
+            out.append('  { uint32_t _v = cpu.D[%d]; cpu.D[%d] = (_v << 16) | (_v >> 16); cpu.cycles += 4; }' % (d, d))
+            continue
         raise AssertionError('unhandled op: '+op)
     out.append('}')
 open(dst,'w').write('\n'.join(out)+'\n')
