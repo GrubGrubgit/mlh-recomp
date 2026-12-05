@@ -50,7 +50,7 @@ static FILE *vdp_log_fp = 0;
 static void vdp_log_open(void) {
   if (!vdp_log_fp) vdp_log_fp = fopen("/data/data/com.termux/files/home/storage/AiAgent/mutant-league/scratch/vdplog.txt", "w");
 }
-static int vdp_log_win(void) { return vdp_frames >= 250 && vdp_frames <= 350; }
+static int vdp_log_win(void) { return vdp_frames >= 2350 && vdp_frames <= 2450; }
 static void vdp_dma(void) {
   uint8_t t = (uint8_t)(vdp_regs[23] & 0xC0);
   uint32_t n = ((uint32_t)vdp_regs[20] << 8) | vdp_regs[19];
@@ -86,7 +86,7 @@ static void vdp_dma(void) {
   vdp_dma_dest[vdp_cd & 0xF]++;
   vdp_cd &= 0xF;
   vdp_n_dma++;
-  if (vdp_log_win()) { vdp_log_open(); if (vdp_log_fp) fprintf(vdp_log_fp, "f=%ld DMA t=%02x addr=%06x len=%d\n", vdp_frames, 0, (unsigned)vdp_addr, 0); }
+  if (vdp_log_win()) { vdp_log_open(); if (vdp_log_fp) fprintf(vdp_log_fp, "f=%ld DMA t=%02x cd=%02x addr=%06x len=%d\n", vdp_frames, t, vdp_cd, (unsigned)vdp_addr, n); }
 }
 void vdp_control_write(uint16_t v) {
   vdp_n_ctrl++;
@@ -184,6 +184,12 @@ void vdp_dump(const char *path) {
   fwrite(vdp_regs, 1, 24, f);
   fclose(f);
 }
+void ram_dump(long fr) {
+  char p[256];
+  sprintf(p, "/data/data/com.termux/files/home/storage/AiAgent/mutant-league/scratch/ram-f%ld.bin", fr);
+  FILE *f = fopen(p, "wb");
+  if (f) { fwrite(mem + 0xFF0000, 1, 65536, f); fclose(f); }
+}
 void vdp_on_frame(void) {
   vdp_frames++;
   io_script_frame(vdp_frames);
@@ -192,10 +198,10 @@ void vdp_on_frame(void) {
     printf("frame=%ld steps=%llu pc=%06x ctrl=%ld datawr=%ld dma=%ld\n", vdp_frames, (unsigned long long)vdp_steps(), cpu.pc & 0xFFFFFF, vdp_n_ctrl, vdp_n_datawr, vdp_n_dma);
 
   if (vdp_dump_at == -2) {
-    if (vdp_frames % 100 == 0 && vdp_frames <= 3000) {
+    if (vdp_frames % 100 == 0 && vdp_frames <= 6000 && vdp_frames >= 2300) {
       char p[256];
       sprintf(p, "/data/data/com.termux/files/home/storage/AiAgent/mutant-league/scratch/vdp-f%ld.vdm", vdp_frames);
-      vdp_dump(p);
+      vdp_dump(p); ram_dump(vdp_frames);
     }
   } else if (vdp_frames == vdp_dump_at) {
     vdp_dump("/data/data/com.termux/files/home/storage/AiAgent/mutant-league/scratch/vdp-ours.vdm");

@@ -160,7 +160,7 @@ void exec_one(void) {
       ea_t d = resolve_ea(dmode, dreg, sz);
       write_ea(d, v);
     }
-    set_f(86, 0); set_f(67, 0); set_nz(v, sz);
+    if (dmode != 1) { set_f(86, 0); set_f(67, 0); set_nz(v, sz); } // MOVEA (An dest) leaves CCR alone
     return;
   }
   if ((op & 0xF1C0) == 0x41C0) {
