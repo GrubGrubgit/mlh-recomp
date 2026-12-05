@@ -405,6 +405,8 @@ for e in entries:
             elif ea.startswith('('):
                 a=int(re.match(r'\(a([0-7])\)', ea).group(1))
                 base='cpu.A[%d]' % a
+            elif re.match(r'\$([0-9a-fA-F]+)\(pc\)$', ea):  # v16_movempc_20261206 (d16(PC) pre-resolved absolute by pctext)
+                base='0x%X' % int(re.match(r'\$([0-9a-fA-F]+)\(pc\)$', ea).group(1),16)
             elif ea.startswith('$'):
                 mm=re.match(r'(-)?\$([0-9a-fA-F]+)(\.[lw])?(\(a([0-7])\))?$', ea)
                 assert mm, 'movem ea '+op
@@ -631,17 +633,17 @@ for e in entries:
             if sz=='l': out.append('  WR32(cpu.A[%d], 0); cpu.SR &= ~0x000F; cpu.SR |= 0x0004; cpu.cycles += 4;' % a)
             else: out.append('  WR8(cpu.A[%d], 0); cpu.SR &= ~0x000F; cpu.SR |= 0x0004; cpu.cycles += 4;' % a)
             continue
-        m=re.match(r'clr\.(l|b)\s+(-)?\$([0-9a-fA-F]+)(\.w|\.l)?$', op)
+        m=re.match(r'clr\.(l|b)\s+(-)?\$([0-9a-fA-F]+)(\.w|\.l)?$', op)  # v15_clrhex_20261206 (hex disp)
         if m:
-            sz,neg,n=m.group(1),m.group(2) is not None,int(m.group(3))
+            sz,neg,n=m.group(1),m.group(2) is not None,int(m.group(3),16)
             suf=m.group(4)
             ea=(n & 0xFFFFFF) if suf=='.l' else ((0xFF0000+(0x10000-n)) if neg or n>=0x8000 else n)
             if sz=='l': out.append('  WR32(0x%X, 0); cpu.SR &= ~0x000F; cpu.SR |= 0x0004; cpu.cycles += 4;' % ea)
             else: out.append('  WR8(0x%X, 0); cpu.SR &= ~0x000F; cpu.SR |= 0x0004; cpu.cycles += 4;' % ea)
             continue
-        m=re.match(r'clr\.(l|b)\s+(-)?\$([0-9a-fA-F]+)\(a([0-7])\)$', op)
+        m=re.match(r'clr\.(l|b)\s+(-)?\$([0-9a-fA-F]+)\(a([0-7])\)$', op)  # v15_clrhex_20261206 (hex disp)
         if m:
-            sz,neg,n,b=m.group(1),m.group(2) is not None,int(m.group(3)),int(m.group(4))
+            sz,neg,n,b=m.group(1),m.group(2) is not None,int(m.group(3),16),int(m.group(4))
             if sz=='l': out.append('  WR32(cpu.A[%d] %s 0x%X, 0); cpu.SR &= ~0x000F; cpu.SR |= 0x0004; cpu.cycles += 4;' % (b, '-' if neg else '+', n))
             else: out.append('  WR8(cpu.A[%d] %s 0x%X, 0); cpu.SR &= ~0x000F; cpu.SR |= 0x0004; cpu.cycles += 4;' % (b, '-' if neg else '+', n))
             continue
