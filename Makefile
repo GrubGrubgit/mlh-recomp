@@ -7,10 +7,14 @@ test:
 	mkdir -p ../scratch/lift-v0
 	python3 tools/lift/lift.py tools/lift/fixtures/leaf_snip.s ../scratch/lift-v0/leaf.c
 	python3 tools/lift/lift.py tools/lift/fixtures/clear_snip.s ../scratch/lift-v0/clear.c
+	python3 tools/lift/lift.py tools/lift/fixtures/branch_snip.s ../scratch/lift-v0/branch.c
 	cp tools/lift/runtime.h ../scratch/lift-v0/runtime.h
 	cp tools/lift/fixtures/test_leaf.c ../scratch/lift-v0/test_leaf.c
 	cp tools/lift/fixtures/test_clear.c ../scratch/lift-v0/test_clear.c
+	cp tools/lift/fixtures/test_branch.c ../scratch/lift-v0/test_branch.c
 	$(CC) $(CFLAGS) -I../scratch/lift-v0 -o ../scratch/lift-v0/test_leaf ../scratch/lift-v0/test_leaf.c
 	$(CC) $(CFLAGS) -I../scratch/lift-v0 -o ../scratch/lift-v0/test_clear ../scratch/lift-v0/test_clear.c
+	$(CC) $(CFLAGS) -I../scratch/lift-v0 -o ../scratch/lift-v0/test_branch ../scratch/lift-v0/test_branch.c
 	../scratch/lift-v0/test_leaf
 	../scratch/lift-v0/test_clear
+	../scratch/lift-v0/test_branch
