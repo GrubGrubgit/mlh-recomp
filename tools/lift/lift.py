@@ -2893,6 +2893,16 @@ for e in entries:
             s,a=int(m.group(1)),int(m.group(2))
             out.append('  cpu.A[%d] += cpu.A[%d]; cpu.cycles += 2;' % (a, s))
             continue
+        m=re.match(r'suba\.l\s+a([0-7]),\s*a([0-7])$', op)  # v11_suba_20261206 (font_glyph island 0x14bca)
+        if m:
+            s,a=int(m.group(1)),int(m.group(2))
+            out.append('  cpu.A[%d] -= cpu.A[%d]; cpu.cycles += 2;' % (a, s))
+            continue
+        m=re.match(r'suba\.l\s+d([0-7]),\s*a([0-7])$', op)  # v11_suba_20261206 (same shape, Dn source)
+        if m:
+            d,a=int(m.group(1)),int(m.group(2))
+            out.append('  cpu.A[%d] -= cpu.D[%d]; cpu.cycles += 2;' % (a, d))
+            continue
         m=re.match(r'divu\.w\s+(-)?\$([0-9a-fA-F]+)\(a([0-7])\),\s*d([0-7])$', op)
         if m:
             neg=m.group(1) is not None; n=int(m.group(2),16); b=int(m.group(3)); d=int(m.group(4))
