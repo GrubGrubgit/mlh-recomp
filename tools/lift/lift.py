@@ -409,7 +409,7 @@ for e in entries:
                 base='0x%X' % int(re.match(r'\$([0-9a-fA-F]+)\(pc\)$', ea).group(1),16)
             elif re.match(r'-\$([0-9a-fA-F]+)(\.[lw])?$', ea):  # v18_movemneg_20261206 (neg abs-word, e.g. -$4f7e.w)
                 base='0x%X' % (0xFF0000+(0x10000-int(re.match(r'-\$([0-9a-fA-F]+)(\.[lw])?$', ea).group(1),16)))
-            elif ea.startswith('$'):
+            elif ea.startswith('$') or ea.startswith('-$'):  # v19_movemnd_20261206 (neg disp(An), e.g. -$e(a6))
                 mm=re.match(r'(-)?\$([0-9a-fA-F]+)(\.[lw])?(\(a([0-7])\))?$', ea)
                 assert mm, 'movem ea '+op
                 neg2=mm.group(1) is not None; nn=int(mm.group(2),16)
@@ -422,7 +422,7 @@ for e in entries:
                 raise AssertionError('movem ea '+op)
             for idx,(t,num) in enumerate(regs):
                 off=idx*step
-                e2='%s+%d' % (base, off) if off else base
+                e2='(%s)+%d' % (base, off) if off else base
                 if is_store:
                     src='cpu.D[%d]' % num if t=='d' else 'cpu.A[%d]' % num
                     if sz=='l': out.append('  WR32(%s, %s);' % (e2, src))
