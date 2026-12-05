@@ -1,6 +1,7 @@
 w_main:
   jsr w_next
   rts
+# ENTRY
 w_tail:
   moveq #$5, d0
   bra.w w_next2
@@ -8,9 +9,11 @@ w_tail:
 w_next:
   moveq #$7, d0
   rts
+# ENTRY
 w_next2:
   addq.w #$1, d0
   rts
+# ENTRY
 w_cond:
   cmpi.l #$1, d0
   beq.b w_eq
@@ -20,6 +23,7 @@ w_cond:
 w_eq:
   moveq #$9, d0
   rts
+# ENTRY
 w_sw:
   jmp $4000(pc,d0)
 w_L0:
