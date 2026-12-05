@@ -123,10 +123,22 @@ static void do_irq(int level, uint32_t vec_addr) {
     cpu.a[7] -= 2; mwrite16(cpu.a[7], s);
     cpu.sr = (s & 0x001F) | 0x2000 | ((uint32_t)level << 8); }
   cpu.pc = vec;
+  vdp_on_frame();
 }
 void exec_one(void) {
   uint32_t pc0 = cpu.pc & 0xFFFFFF;
-  if (trace_fp && steps >= (uint64_t)trace_start) fprintf(trace_fp, "%06x\n", pc0);
+  extern long vdp_frames;
+  static unsigned h[256];
+  static int hdone = 0;
+  if (vdp_frames >= 400 && vdp_frames <= 410) h[(cpu.pc >> 8) & 0xFF]++;
+  if (!hdone && vdp_frames > 410) { hdone = 1; int q; for (q = 0; q < 256; q++) if (h[q]) printf("pchist %02x=%u\n", q, h[q]); }
+  if (trace_fp && steps >= (uint64_t)trace_start) {
+    fprintf(trace_fp, "%06x\n", pc0);
+    if ((steps & 0xFFFFF) == 0 && ftell(trace_fp) > 536870912L) {
+      fclose(trace_fp); trace_fp = 0;
+      printf("trace capped at 512MB (disk-floor guard)\n");
+    }
+  }
   steps++;
   if ((steps & 0x7FFFF) == 0 && ((cpu.sr >> 8) & 7) < 6) do_irq(6, 0x78);
   uint16_t op = fetch16();
@@ -276,7 +288,6 @@ static void exec_b(uint16_t op) {
     return;
   }
     if ((op & 0xF000) == 0xE000) {
-    int mkind = (op >> 9) & 7;
     int ismem = ((op & 0x00C0) == 0x00C0) && ((op & 0x0038) != 0x0000) && ((op & 0x0038) != 0x0008);
     if (((op >> 6) & 3) == 3 && !((op & 0x00C0) == 0x00C0)) { op_unimpl(op); return; }
     if ((op & 0x00C0) == 0x00C0 && ((op >> 9) & 7) <= 7 && (((op >> 6) & 7) == 3 || ((op >> 6) & 7) == 7 || ((op >> 6) & 7) == 2 || ((op >> 6) & 7) == 6)) {
