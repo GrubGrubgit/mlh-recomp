@@ -186,6 +186,7 @@ void vdp_dump(const char *path) {
 }
 void vdp_on_frame(void) {
   vdp_frames++;
+  io_script_frame(vdp_frames);
   vdp_n_irq++;
   if (vdp_frames % 100 == 0)
     printf("frame=%ld steps=%llu pc=%06x ctrl=%ld datawr=%ld dma=%ld\n", vdp_frames, (unsigned long long)vdp_steps(), cpu.pc & 0xFFFFFF, vdp_n_ctrl, vdp_n_datawr, vdp_n_dma);

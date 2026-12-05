@@ -23,6 +23,8 @@ void io_data_write(int p, uint8_t v);
 void io_control_write(int p, uint8_t v);
 uint8_t io_data_read(int p);
 uint8_t io_control_read(int p);
+void io_script_load(const char *path);
+void io_script_frame(long frame);
 extern long vdp_frames;
 extern long vdp_dump_at;
 extern long vdp_n_ctrl, vdp_n_datawr, vdp_n_datard, vdp_n_dma;
@@ -36,7 +38,7 @@ static inline uint32_t mread8(uint32_t a) {
   if (a == 0xA10008 || a == 0xA10009) return io_control_read(0);
   if (a == 0xA1000A || a == 0xA1000B) return io_control_read(1);
   if (a == 0xA1000C || a == 0xA1000D) return io_control_read(2);
-  if (a >= 0xC00000 && a < 0xC00008) { uint32_t w; if ((a & 7) < 4) w = vdp_data_read(); else w = ((vdp_steps() >> 10) & 1) ? 8 : 0; return (a & 1) ? (w & 0xFF) : ((w >> 8) & 0xFF); }
+  if (a >= 0xC00000 && a < 0xC00008) { uint32_t w; if ((a & 7) < 4) w = vdp_data_read(); else w = vdp_status(); return (a & 1) ? (w & 0xFF) : ((w >> 8) & 0xFF); }
   if (a >= 0xC00008 && a < 0xC00020) return 0; // HV/PSG/test: ignored (no sound yet)
   if (a >= 0xA00000 && a < 0xFF0000) return 0;
   return mem[a];

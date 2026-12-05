@@ -19,6 +19,7 @@ int main(int argc, char **argv) {
   long dumpat2 = argc > 5 ? atol(argv[5]) : -2;
   trace_start = argc > 4 ? atol(argv[4]) : 0;
   vdp_dump_at = argc > 6 ? atol(argv[6]) : -1;
+  if (argc > 7) io_script_load(argv[7]);
   cpu.a[7] = mread32(0); cpu.pc = mread32(4); cpu.sr = 0x2700;
   trace_fp = 0;
   if (trace_start > 0 && trace_start < n) {
