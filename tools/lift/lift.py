@@ -407,6 +407,8 @@ for e in entries:
                 base='cpu.A[%d]' % a
             elif re.match(r'\$([0-9a-fA-F]+)\(pc\)$', ea):  # v16_movempc_20261206 (d16(PC) pre-resolved absolute by pctext)
                 base='0x%X' % int(re.match(r'\$([0-9a-fA-F]+)\(pc\)$', ea).group(1),16)
+            elif re.match(r'-\$([0-9a-fA-F]+)(\.[lw])?$', ea):  # v18_movemneg_20261206 (neg abs-word, e.g. -$4f7e.w)
+                base='0x%X' % (0xFF0000+(0x10000-int(re.match(r'-\$([0-9a-fA-F]+)(\.[lw])?$', ea).group(1),16)))
             elif ea.startswith('$'):
                 mm=re.match(r'(-)?\$([0-9a-fA-F]+)(\.[lw])?(\(a([0-7])\))?$', ea)
                 assert mm, 'movem ea '+op
@@ -1729,6 +1731,11 @@ for e in entries:
             s,b=int(m.group(1)),int(m.group(2))
             out.append('  { uint16_t _r = RD16(cpu.A[%d]) ^ (cpu.D[%d] & 0xFFFF); WR16(cpu.A[%d], _r); cpu.cycles += 4; eor_flags16(_r); }' % (b, s, b))
             continue
+        m=re.match(r'or\.w\s+d([0-7]),\s*\(a([0-7])\)$', op)  # v17_alu_20261206 (island 0x15a36)
+        if m:
+            s,b=int(m.group(1)),int(m.group(2))
+            out.append('  { uint16_t _r = RD16(cpu.A[%d]) | (cpu.D[%d] & 0xFFFF); WR16(cpu.A[%d], _r); cpu.cycles += 4; or_flags16(_r); }' % (b, s, b))
+            continue
         m=re.match(r'eor\.w\s+d([0-7]),\s*(-)?\$([0-9a-fA-F]+)\(a([0-7])\)$', op)
         if m:
             s,neg,n,b=int(m.group(1)),m.group(2) is not None,int(m.group(3),16),int(m.group(4))
@@ -2228,6 +2235,11 @@ for e in entries:
         if m:
             a,d=int(m.group(1)),int(m.group(2))
             out.append('  { cpu.cycles += 4; cmp_flags8(cpu.D[%d] & 0xFF, RD8(cpu.A[%d])); cpu.A[%d] += 1; }' % (d, a, a))
+            continue
+        m=re.match(r'sub\.b\s+d([0-7]),\s*-\(a([0-7])\)$', op)  # v17_alu_20261206 (island 0x15a38)
+        if m:
+            s,b=int(m.group(1)),int(m.group(2))
+            out.append('  { cpu.A[%d] -= 1; uint8_t _r; sub_flags8(RD8(cpu.A[%d]), cpu.D[%d] & 0xFF, &_r); WR8(cpu.A[%d], _r); cpu.cycles += 4; }' % (b, b, s, b))
             continue
         m=re.match(r'sub\.b\s+d([0-7]),\s*\(a([0-7])\)\+$', op)
         if m:
