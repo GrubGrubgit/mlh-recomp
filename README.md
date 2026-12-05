@@ -12,7 +12,7 @@ reference-interp-SUPERSEDED/ (moved from src/ 2026-12-06 per owner order): a han
 
 ---
 
-## Stage 1: 68k interpreter (current)
+## History: superseded interpreter notes (NOT current)
 
 src/interp.c plus src/cpu.h plus src/main.c: a direct-execution 68k interpreter used as the
 semantic reference before transpiling to C. It boots the real ROM from the reset vector,
