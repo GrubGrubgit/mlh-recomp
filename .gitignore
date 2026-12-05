@@ -11,3 +11,4 @@ build/
 /recomp
 scratch-stage/
 __pycache__/
+gen/
