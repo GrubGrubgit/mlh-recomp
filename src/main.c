@@ -19,6 +19,7 @@ int main(int argc, char **argv) {
   long i;
   for (i = 0; i < n && !stop_flag; i++) { exec_one();
     if (i > 8000000 && cpu.a[7] < 0xFF0000 && cpu.a[7] > 0x1000) { printf("drop i=%ld pc=%06x a7=%08x", i, cpu.pc & 0xFFFFFF, cpu.a[7]); puts(""); break; }
+    if (i > 8000000 && (cpu.pc & 1)) { printf("odd-pc i=%ld pc=%06x a7=%08x sr=%04x", i, cpu.pc & 0xFFFFFF, cpu.a[7], cpu.sr); puts(""); break; }
     if (i == dumpat || i == dumpat2) { int k; printf("at i=%ld pc=%06x a7=%08x\n", i, cpu.pc & 0xFFFFFF, cpu.a[7]);
       for (k = 0; k < 8; k++) printf("d%d=%08x ", k, cpu.d[k]); printf("\n");
       for (k = 0; k < 8; k++) printf("a%d=%08x ", k, cpu.a[k]); printf("\n");
