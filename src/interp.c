@@ -4,6 +4,7 @@ uint8_t *mem = 0;
 uint32_t usp_val = 0;
 cpu_t cpu;
 uint64_t steps = 0;
+unsigned long long vdp_steps(void) { return steps; }
 int stop_flag = 0;
 char stop_msg[256];
 FILE *trace_fp = 0;
@@ -71,7 +72,7 @@ static ea_t resolve_ea(int mode, int reg, int size) {
       return e;
     }
     default: {
-      if (reg == 0) { e.addr = fetch16(); return e; }
+      if (reg == 0) { e.addr = (uint32_t)(int32_t)(int16_t)fetch16(); return e; }
       if (reg == 1) { e.addr = fetch32(); return e; }
       if (reg == 2) { uint16_t dw = fetch16(); e.addr = cpu.pc - 2 + (int16_t)dw; return e; }
       if (reg == 3) {
@@ -172,7 +173,7 @@ void exec_one(void) {
     if (om == 17) { uint32_t t = cpu.d[rx]; cpu.d[rx] = cpu.a[ry]; cpu.a[ry] = t; return; }
   }
   if ((op & 0xF000) == 0xD000 || (op & 0xF000) == 0x9000 || (op & 0xF000) == 0xB000) {
-    if ((op & 0xF000) == 0xB000 && (op & 0x0100) && ((op >> 6) & 7) != 7) { op_unimpl(op); return; }
+    if ((op & 0xF000) == 0xB000 && ((op >> 6) & 7) >= 4 && ((op >> 6) & 7) <= 6) { if ((op & 0xF1F8) == 0xB108) { op_unimpl(op); return; } exec_b(op); return; }
     int isadd = (op & 0xF000) == 0xD000;
     int issub = (op & 0xF000) == 0x9000;
     int om = (op >> 6) & 7;
@@ -251,7 +252,7 @@ static void exec_b(uint16_t op) {
     if (sub != 0) write_ea(d, v);
     return;
   }
-  if ((op & 0xF1C0) == 0x0800 || (op & 0xF1C0) == 0x0840 || (op & 0xF1C0) == 0x0880 || (op & 0xF1C0) == 0x08C0) {
+  if ((op & 0xFFC0) == 0x0800 || (op & 0xFFC0) == 0x0840 || (op & 0xFFC0) == 0x0880 || (op & 0xFFC0) == 0x08C0) {
     int mode = (op >> 3) & 7, isdn = mode == 0;
     uint32_t bn = fetch16();
     int nb = isdn ? (bn & 31) : (bn & 7);
@@ -266,7 +267,6 @@ static void exec_b(uint16_t op) {
     return;
   }
     if ((op & 0xF000) == 0xE000) {
-    if ((op & 0x0FC0) == 0x0E00 || (op & 0x0FC0) == 0x0E40 || 0) { op_unimpl(op); return; }
     int mkind = (op >> 9) & 7;
     int ismem = ((op & 0x00C0) == 0x00C0) && ((op & 0x0038) != 0x0000) && ((op & 0x0038) != 0x0008);
     if (((op >> 6) & 3) == 3 && !((op & 0x00C0) == 0x00C0)) { op_unimpl(op); return; }
@@ -311,7 +311,7 @@ static void exec_b(uint16_t op) {
     set_nz(r, sz);
     return; }
   }
-    if ((op & 0xF100) == 0x5000 || ((op & 0xF100) == 0x5100 && (op & 0xF0F8) != 0x50C8)) {
+    if (((op & 0xF100) == 0x5000 || ((op & 0xF100) == 0x5100 && (op & 0xF0F8) != 0x50C8)) && (op & 0x00C0) != 0x00C0) {
     int issub = (op & 0x0100) != 0;
     int data = (op >> 9) & 7; if (data == 0) data = 8;
     int f = (op >> 6) & 3;
@@ -327,6 +327,19 @@ static void exec_b(uint16_t op) {
     uint32_t v = read_ea(d), r;
     if (issub) do_sub(v, data, sz, &r); else do_add(v, data, sz, &r);
     write_ea(d, r);
+    return;
+  }
+  if ((op & 0xFFF8) == 0x4E50) {
+    int an = op & 7;
+    cpu.a[7] -= 4; mwrite32(cpu.a[7], cpu.a[an]);
+    cpu.a[an] = cpu.a[7];
+    { int16_t dd = (int16_t)fetch16(); cpu.a[7] += (int32_t)dd; }
+    return;
+  }
+  if ((op & 0xFFF8) == 0x4E58) {
+    int an = op & 7;
+    cpu.a[7] = cpu.a[an];
+    cpu.a[an] = mread32(cpu.a[7]); cpu.a[7] += 4;
     return;
   }
   if ((op & 0xFFF8) == 0x4E60) {
@@ -384,12 +397,21 @@ static void exec_b(uint16_t op) {
   int b, i2;
   if (store && mode == 3) { op_unimpl(op); return; }
   if (store && mode == 4) {
-    for (b = 15; b >= 0; b--) {
-      if (!(mask & (1 << b))) continue;
-      uint32_t v = b < 8 ? cpu.d[b] : cpu.a[b - 8];
-      if (sz == 2) { cpu.a[reg] -= 2; mwrite16(cpu.a[reg], v); }
-      else { cpu.a[reg] -= 4; mwrite32(cpu.a[reg], v); }
-    }
+    int cnt = 0;
+    uint32_t dd[8], aa[8];
+    for (b = 0; b < 16; b++) if (mask & (1 << b)) cnt++;
+    for (b = 0; b < 8; b++) { dd[b] = cpu.d[b]; aa[b] = cpu.a[b]; }
+    cpu.a[reg] -= cnt * sz;
+    { uint32_t na = cpu.a[reg];
+      for (b = 0; b < 16; b++) {
+        int k;
+        uint32_t v;
+        if (!(mask & (1 << b))) continue;
+        k = 15 - b;
+        v = k < 8 ? dd[k] : aa[k - 8];
+        if (sz == 2) mwrite16(na + (uint32_t)k * 2, v);
+        else mwrite32(na + (uint32_t)k * 4, v);
+      } }
   } else {
     ea_t e0 = resolve_ea(mode, reg, sz);
     uint32_t ad = e0.addr;
@@ -448,6 +470,36 @@ static void exec_b(uint16_t op) {
   if ((op & 0xF100) == 0x7000) {
     uint32_t v = (uint32_t)(int32_t)(int8_t)(op & 0xFF); cpu.d[(op >> 9) & 7] = v;
     set_f(86, 0); set_f(67, 0); set_nz(v, 4); return;
+  }
+  if ((op & 0xF1C0) == 0x80C0 || (op & 0xF1C0) == 0x81C0) {
+    int rx = (op >> 9) & 7, isdivs = (op & 0x0100) != 0;
+    ea_t s = resolve_ea((op >> 3) & 7, op & 7, 2);
+    uint32_t dv = read_ea(s) & 0xFFFF;
+    if (dv == 0) { snprintf(stop_msg, sizeof(stop_msg), "div0 %04x at %06x", op, (cpu.pc - 2) & 0xFFFFFF); stop_flag = 1; return; }
+    if (!isdivs) {
+      uint32_t dd = cpu.d[rx];
+      uint32_t q = dd / dv, r = dd % dv;
+      if (q > 0xFFFF) { set_f(86, 1); set_f(67, 0); }
+      else { cpu.d[rx] = (r << 16) | q; set_f(86, 0); set_f(67, 0); set_nz(q & 0xFFFF, 2); }
+    } else {
+      int32_t dd = (int32_t)cpu.d[rx];
+      int32_t dvs = (int32_t)(int16_t)dv;
+      int32_t q = dd / dvs, r = dd % dvs;
+      if (q > 32767 || q < -32768) { set_f(86, 1); set_f(67, 0); }
+      else { cpu.d[rx] = (((uint32_t)(r & 0xFFFF) << 16) | ((uint32_t)(q & 0xFFFF))); set_f(86, 0); set_f(67, 0); set_nz((uint32_t)(q & 0xFFFF), 2); }
+    }
+    return;
+  }
+  if ((op & 0xF1C0) == 0xC0C0 || (op & 0xF1C0) == 0xC1C0) {
+    int rx = (op >> 9) & 7, ismul = (op & 0x0100) != 0;
+    ea_t s = resolve_ea((op >> 3) & 7, op & 7, 2);
+    uint32_t v = read_ea(s) & 0xFFFF;
+    uint32_t r;
+    if (!ismul) { r = (cpu.d[rx] & 0xFFFF) * v; }
+    else { r = (uint32_t)(((int32_t)(int16_t)(cpu.d[rx] & 0xFFFF)) * ((int32_t)(int16_t)v)); }
+    cpu.d[rx] = r;
+    set_f(86, 0); set_f(67, 0); set_nz(r, 4);
+    return;
   }
   if ((op & 0xF000) == 0xC000 || (op & 0xF000) == 0x8000) {
     int om = (op >> 6) & 7, rx = (op >> 9) & 7, isand = (op & 0xF000) == 0xC000;

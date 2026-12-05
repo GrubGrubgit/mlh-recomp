@@ -7,6 +7,7 @@
 typedef struct { uint32_t d[8], a[8]; uint32_t pc; uint32_t sr; } cpu_t;
 
 extern uint8_t *mem;
+extern unsigned long long vdp_steps(void);
 extern cpu_t cpu;
 extern uint64_t steps;
 extern int trace_on;
@@ -20,6 +21,7 @@ static inline uint32_t mread8(uint32_t a) {
 }
 static inline uint32_t mread16(uint32_t a) {
   a &= 0xFFFFFF;
+  if (a == 0xC00004) return ((vdp_steps() >> 10) & 1) ? 8 : 0;
   if (a >= 0xA00000 && a < 0xFF0000) return 0;
   return ((uint32_t)mem[a] << 8) | mem[a + 1];
 }
@@ -97,7 +99,7 @@ static inline int cond_true(int c) {
     case 6: return !z; case 7: return z;
     case 8: return !v; case 9: return v;
     case 10: return !n; case 11: return n;
-    case 12: return (n == v) && !z; case 13: return (n != v) || z;
+    case 12: return (n == v); case 13: return (n != v);
     case 14: return (n == v) && !z; default: return (n != v) || z;
   }
 }
