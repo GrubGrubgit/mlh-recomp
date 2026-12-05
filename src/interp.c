@@ -136,7 +136,11 @@ void exec_one(void) {
     }
   }
   steps++;
-  if ((steps & 0x7FFFF) == 0 && ((cpu.sr >> 8) & 7) < 6) do_irq(6, 0x78);
+  { static unsigned long long last_vb = (unsigned long long)-1;
+    unsigned long long fr = steps / (262ULL * 2001ULL);
+    unsigned long long ln = (steps / 2001ULL) % 262ULL;
+    if (ln >= 224 && fr != last_vb) { if (((cpu.sr >> 8) & 7) < 6) { do_irq(6, 0x78); last_vb = fr; } }
+    if (ln < 224) last_vb = (unsigned long long)-1; }
   uint16_t op = fetch16();
   uint16_t nib = op >> 12;
   if (nib == 1 || nib == 2 || nib == 3) {
