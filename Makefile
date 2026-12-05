@@ -3,12 +3,13 @@ CFLAGS=-O2 -Wall
 # Product path: static lift (tools/lift -> gen). Interpreter lives in
 # reference-interp-SUPERSEDED (superseded scaffold, not built, not oracle).
 # Gate: lift fixture tests build and pass. Oracle is the BlastEm fork + ROM.
-FIXTURES = leaf clear branch call prologue copy tst byte movem arith loop store cmp neg sys cmpb ea addr shift logic balu mvt alu2 alu3 misc3
+FIXTURES = leaf clear branch call prologue copy tst byte movem arith loop store cmp neg sys cmpb ea addr shift logic balu mvt alu2 alu3 misc3 mv2
 test:
 	mkdir -p ../scratch/lift-v0
 	cp tools/lift/runtime.h ../scratch/lift-v0/runtime.h
 	for f in $(FIXTURES); do \
-	  python3 tools/lift/lift.py tools/lift/fixtures/$${f}_snip.s ../scratch/lift-v0/$${f}.c && \
+	  extra=""; if [ -f tools/lift/fixtures/$${f}_names.csv ]; then extra="tools/lift/fixtures/$${f}_names.csv"; fi; \
+  python3 tools/lift/lift.py tools/lift/fixtures/$${f}_snip.s ../scratch/lift-v0/$${f}.c $$extra && \
 	  cp tools/lift/fixtures/test_$${f}.c ../scratch/lift-v0/test_$${f}.c && \
 	  $(CC) $(CFLAGS) -I../scratch/lift-v0 -o ../scratch/lift-v0/test_$${f} ../scratch/lift-v0/test_$${f}.c && \
 	  ../scratch/lift-v0/test_$${f} || exit 1; \
