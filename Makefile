@@ -3,7 +3,7 @@ CFLAGS=-O2 -Wall
 # Product path: static lift (tools/lift -> gen). Interpreter lives in
 # reference-interp-SUPERSEDED (superseded scaffold, not built, not oracle).
 # Gate: lift fixture tests build and pass. Oracle is the BlastEm fork + ROM.
-FIXTURES = leaf clear branch call prologue copy tst byte movem arith loop store cmp neg sys cmpb ea addr shift logic balu mvt alu2 alu3 misc3 mv2
+FIXTURES = leaf clear branch call prologue copy tst byte movem arith loop store cmp neg sys cmpb ea addr shift logic balu mvt alu2 alu3 misc3 mv2 bit
 test:
 	mkdir -p ../scratch/lift-v0
 	cp tools/lift/runtime.h ../scratch/lift-v0/runtime.h
