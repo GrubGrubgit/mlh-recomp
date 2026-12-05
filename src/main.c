@@ -10,7 +10,7 @@ int main(int argc, char **argv) {
   fread(mem, 1, 0x200000, f); fclose(f);
   long n = argc > 2 ? atol(argv[2]) : 1000;
   long dumpat = argc > 3 ? atol(argv[3]) : -1;
-  cpu.a[7] = mread32(0); cpu.pc = mread32(4);
+  cpu.a[7] = mread32(0); cpu.pc = mread32(4); cpu.sr = 0x2700;
   trace_fp = fopen("/data/data/com.termux/files/home/storage/AiAgent/mutant-league/scratch/itrace.txt", "w");
   long i;
   for (i = 0; i < n && !stop_flag; i++) { exec_one();

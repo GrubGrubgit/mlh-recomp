@@ -7,6 +7,7 @@ uint64_t steps = 0;
 int stop_flag = 0;
 char stop_msg[256];
 FILE *trace_fp = 0;
+static inline void write_sr(uint32_t v) { v &= 0xFFFF; int o = (cpu.sr >> 13) & 1, n = (v >> 13) & 1; if (o != n) { uint32_t tmp = cpu.a[7]; cpu.a[7] = usp_val; usp_val = tmp; } cpu.sr = v; }
 
 static inline uint16_t fetch16(void) { uint16_t v = mread16(cpu.pc); cpu.pc += 2; return v; }
 static inline uint32_t fetch32(void) { uint32_t v = mread32(cpu.pc); cpu.pc += 4; return v; }
@@ -334,7 +335,7 @@ static void exec_b(uint16_t op) {
   if ((op & 0xFFC0) == 0x40C0) { ea_t d = resolve_ea((op >> 3) & 7, op & 7, 2); write_ea(d, cpu.sr); return; }
   if ((op & 0xFFC0) == 0x42C0) { ea_t d = resolve_ea((op >> 3) & 7, op & 7, 2); write_ea(d, cpu.sr & 0xFF); return; }
   if ((op & 0xFFC0) == 0x44C0) { uint32_t v = read_ea(resolve_ea((op >> 3) & 7, op & 7, 1)); cpu.sr = (cpu.sr & 0xFF00) | (v & 0xFF); return; }
-  if ((op & 0xFFC0) == 0x46C0) { uint32_t v = read_ea(resolve_ea((op >> 3) & 7, op & 7, 2)); cpu.sr = v & 0xFFFF; return; }
+  if ((op & 0xFFC0) == 0x46C0) { uint32_t v = read_ea(resolve_ea((op >> 3) & 7, op & 7, 2)); write_sr(v); return; }
   if ((op >> 12) == 6) {
     int cond = (op >> 8) & 0xF;
     int low = op & 0xFF;
@@ -356,8 +357,8 @@ static void exec_b(uint16_t op) {
     cpu.a[7] -= 4; mwrite32(cpu.a[7], cpu.pc); cpu.pc = t; return;
   }
   if (op == 0x4E75) { cpu.pc = mread32(cpu.a[7]) & 0xFFFFFF; cpu.a[7] += 4; return; }
-  if (op == 0x4E77) { cpu.sr = mread16(cpu.a[7]) & 0xFFFF; cpu.a[7] += 2; cpu.pc = mread32(cpu.a[7]) & 0xFFFFFF; cpu.a[7] += 4; return; }
-  if (op == 0x4E73) { cpu.sr = mread16(cpu.a[7]) & 0xFFFF; cpu.a[7] += 6; cpu.pc = mread32(cpu.a[7] - 4) & 0xFFFFFF; return; }
+  if (op == 0x4E77) { cpu.sr = (cpu.sr & 0xFF00) | (mread16(cpu.a[7]) & 0xFF); cpu.a[7] += 2; cpu.pc = mread32(cpu.a[7]) & 0xFFFFFF; cpu.a[7] += 4; return; }
+  if (op == 0x4E73) { uint32_t s = mread16(cpu.a[7]) & 0xFFFF; uint32_t p2 = mread32(cpu.a[7]+2) & 0xFFFFFF; int o = (cpu.sr >> 13) & 1, n = (s >> 13) & 1; if (o && !n) { cpu.a[7] += 6; uint32_t ssp = cpu.a[7]; cpu.a[7] = usp_val; usp_val = ssp; cpu.sr = s; cpu.pc = p2; } else { cpu.sr = s; cpu.a[7] += 6; cpu.pc = p2; } return; }
   if (op == 0x4E71) return;
   if ((op & 0xF0F8) == 0x50C8) {
     int dn = op & 7, cond = (op >> 8) & 0xF;
@@ -413,7 +414,7 @@ static void exec_b(uint16_t op) {
       if (op == 0x003C) c |= v; else if (op == 0x023C) c &= v; else c ^= v;
       cpu.sr = (cpu.sr & 0xFF00) | c; return; }
     if (op == 0x007C || op == 0x027C || op == 0x0A7C) { uint32_t v = fetch16();
-      if (op == 0x007C) cpu.sr |= v; else if (op == 0x027C) cpu.sr &= v; else cpu.sr ^= v; return; }
+      { uint32_t nv; if (op == 0x007C) nv = cpu.sr | v; else if (op == 0x027C) nv = cpu.sr & v; else nv = cpu.sr ^ v; write_sr(nv); return; } }
     int f = (op >> 6) & 3;
     if (f == 3) { op_unimpl(op); return; }
     int sz = f == 0 ? 1 : f == 1 ? 2 : 4;

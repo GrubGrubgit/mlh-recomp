@@ -25,6 +25,7 @@ scratch itrace file (never committed) and can dump all registers at step DUMPAT.
 - CMPA.L was wrongly excluded by the EOR guard and stopped the run; carry and borrow in
 do_add and do_sub now mask inputs and use 64-bit carry (fixes UB shift-by-32).
 - PC-relative EA used the post-extension PC as base (off by 2). d16-PC, d8-PC-Xn now use extension-address base (cpu.pc - 2); LEA tables resolve correctly (a0 0xA00000, a1 0xA11100, etc).
+- SR restores now swap USP and SSP on S-bit change (write_sr); RTR preserves the high byte, RTE pops SR and PC with supervisor-frame handling; reset starts supervisor 0x2700. Without the swap the 0x149AC epilogue restores garbage stacks.
 - BTST always wrote back even for test-only sub 0, corrupting memory; test-only BTST no longer writes. Cart ROM writes (below 0x200000) are ignored as on hardware, so Z80 copy and IO writes cannot corrupt the image.
 
 ## Known gaps (see parent DEBT.md)
