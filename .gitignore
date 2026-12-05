@@ -10,3 +10,4 @@ work/
 build/
 /recomp
 scratch-stage/
+__pycache__/
