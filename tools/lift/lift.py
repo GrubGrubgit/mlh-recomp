@@ -5,27 +5,42 @@
 import sys, re
 src, dst = sys.argv[1], sys.argv[2]
 names={}
+dismap={}
 for _np in sys.argv[3:]:
     import csv as _csv
     _f=_csv.DictReader(open(_np))
+    if 'dispatch' in _np:
+        for _r in _f:
+            try: dismap.setdefault(int(_r['base'],16),[]).append((int(_r['offset'],16),_r['target']))
+            except Exception: pass
+        continue
     for _r in _f:
         try: names[int(_r['address'],16)]=_r['name']
         except Exception: pass
 lines = open(src).read().splitlines()
 entries=[]; cur=None; groups={}
+force_entry=False
 for ln in lines:
     s=ln.split(';',1)[0].rstrip()
     if not s.strip(): continue
+    if s.strip().startswith('#'):
+        if s.strip()=='# ENTRY': force_entry=True
+        continue
     m=re.match(r'^([A-Za-z_][A-Za-z0-9_]*):\s*$', s.strip())
     if m:
         nm=m.group(1)
-        if cur is None or (cur['items'] and cur['items'][-1][0]=='op' and cur['items'][-1][1] in ('rts',)):
-            cur={'name':nm,'items':[]}; groups[nm]=cur; entries.append(nm)
+        if force_entry or cur is None or (cur['items'] and cur['items'][-1][0]=='op' and cur['items'][-1][1] in ('rts',)):
+            cur={'name':nm,'items':[]}; groups[nm]=cur; entries.append(nm); force_entry=False
         else:
             cur['items'].append(('label', nm))
         continue
     assert cur is not None, 'op outside label: '+ln
     cur['items'].append(('op', s.strip()))
+entry_of={}
+for _e in entries:
+    entry_of[_e]=_e
+    for _k,_v in groups[_e]['items']:
+        if _k=='label': entry_of[_v]=_e
 def expand_regs(spec):
     regs=[]
     for part in spec.split('/'):
@@ -117,12 +132,22 @@ for e in entries:
             how, ta = m.group(1), int(m.group(3),16)
             assert ta in names, 'branch to unknown '+chr(36)+'%x' % ta
             tgt = cname(names[ta]) if ta in names else cname(names.get(ta))
-            out.append('  %s' % bcc(how, tgt))
+            if entry_of.get(names[ta])==e:
+                out.append('  %s' % bcc(how, tgt))
+            elif BCC[how] is None:
+                out.append('  %s(); return;' % tgt)
+            else:
+                out.append('  if (%s) { %s(); return; }' % (BCC[how], tgt))
             continue
         m=re.match(r'(b\w+)\.(b|w)\s+([A-Za-z_][A-Za-z0-9_]*)$', op)
         if m:
             how, tgt = m.group(1), m.group(3)
-            out.append('  %s' % bcc(how, cname(tgt)))
+            if entry_of.get(tgt)==e:
+                out.append('  %s' % bcc(how, cname(tgt)))
+            elif BCC[how] is None:
+                out.append('  %s(); return;' % cname(tgt))
+            else:
+                out.append('  if (%s) { %s(); return; }' % (BCC[how], cname(tgt)))
             continue
         m=re.match(r'move\.w\s+#\$([0-9a-fA-F]+),\s*d([0-7])$', op)
         if m:
@@ -636,14 +661,20 @@ for e in entries:
             if targ.startswith('$'):
                 ta=int(targ.lstrip('$').rstrip('.wl'),16)
                 assert ta in names, 'dbra to unknown $%x' % ta
-                tgt=cname(names[ta])
+                tgt=cname(names[ta]); tentry=entry_of.get(names[ta])
             else:
-                tgt=cname(targ)
+                tgt=cname(targ); tentry=entry_of.get(targ)
             if cc=='ra':
-                out.append('  { uint16_t _c = (cpu.D[%d] & 0xFFFF) - 1; cpu.D[%d] = (cpu.D[%d] & 0xFFFF0000) | _c; cpu.cycles += 2; if (_c != 0xFFFF) goto %s; }' % (d, d, d, tgt))
+                if tentry==e:
+                    out.append('  { uint16_t _c = (cpu.D[%d] & 0xFFFF) - 1; cpu.D[%d] = (cpu.D[%d] & 0xFFFF0000) | _c; cpu.cycles += 2; if (_c != 0xFFFF) goto %s; }' % (d, d, d, tgt))
+                else:
+                    out.append('  { uint16_t _c = (cpu.D[%d] & 0xFFFF) - 1; cpu.D[%d] = (cpu.D[%d] & 0xFFFF0000) | _c; cpu.cycles += 2; if (_c != 0xFFFF) { %s(); return; } }' % (d, d, d, tgt))
             else:
                 assert ('b'+cc) in BCC, 'unknown dbcc '+cc
-                out.append('  { if (%s) {} else { uint16_t _c = (cpu.D[%d] & 0xFFFF) - 1; cpu.D[%d] = (cpu.D[%d] & 0xFFFF0000) | _c; cpu.cycles += 2; if (_c != 0xFFFF) goto %s; } }' % (BCC['b'+cc], d, d, d, tgt))
+                if tentry==e:
+                    out.append('  { if (%s) {} else { uint16_t _c = (cpu.D[%d] & 0xFFFF) - 1; cpu.D[%d] = (cpu.D[%d] & 0xFFFF0000) | _c; cpu.cycles += 2; if (_c != 0xFFFF) goto %s; } }' % (BCC['b'+cc], d, d, d, tgt))
+                else:
+                    out.append('  { if (%s) {} else { uint16_t _c = (cpu.D[%d] & 0xFFFF) - 1; cpu.D[%d] = (cpu.D[%d] & 0xFFFF0000) | _c; cpu.cycles += 2; if (_c != 0xFFFF) { %s(); return; } } }' % (BCC['b'+cc], d, d, d, tgt))
             continue
         m=re.match(r'cmpa\.([wl])\s+#\$([0-9a-fA-F]+),\s*a([0-7])$', op)
         if m:
@@ -1514,7 +1545,10 @@ for e in entries:
         if m:
             ta=int(m.group(1),16)
             assert ta in names, 'jmp to unknown $%x' % ta
-            out.append('  goto %s;' % cname(names[ta]))
+            if entry_of.get(names[ta])==e:
+                out.append('  goto %s;' % cname(names[ta]))
+            else:
+                out.append('  %s(); return;' % cname(names[ta]))
             continue
         m=re.match(r'move\.l\s+(-)?\$([0-9a-fA-F]+)\(a([0-7])\),\s*(-)?\$([0-9a-fA-F]+)\.w$', op)
         if m:
@@ -2729,7 +2763,12 @@ for e in entries:
         m=re.match(r'jmp\s+\$([0-9a-fA-F]+)\(pc,d([0-7])\)$', op)
         if m:
             base=int(m.group(1),16)&0xFFFFFF; x=int(m.group(2))
-            out.append('  { uint32_t _t = 0x%X + (int32_t)(int16_t)(cpu.D[%d] & 0xFFFF); dispatch(_t); return; }' % (base, x))
+            rows=dismap.get(base)
+            if rows:
+                sw=' '.join('case 0x%X: goto %s;' % (o, cname(t)) for o, t in sorted(rows))
+                out.append('  { uint32_t _j = (int32_t)(int16_t)(cpu.D[%d] & 0xFFFF); switch (_j) { %s default: lift_trap(); return; } }' % (x, sw))
+            else:
+                out.append('  { uint32_t _t = 0x%X + (int32_t)(int16_t)(cpu.D[%d] & 0xFFFF); dispatch(_t); return; }' % (base, x))
             continue
         m=re.match(r'and\.w\s+(-)?\$([0-9a-fA-F]+)\(a([0-7])\),\s*d([0-7])$', op)
         if m:
