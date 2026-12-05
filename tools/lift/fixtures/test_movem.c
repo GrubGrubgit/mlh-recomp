@@ -14,7 +14,7 @@ int main(void){
   assert(cpu.D[6]==0x11111111 && cpu.A[4]==0xFFC900);
   assert(cpu.A[7]==0xFFFFFF00);
   // word form with sign extension
-  memset(&cpu,0,sizeof(cpu)); memset(MEM,0,1<<24);
+  memset(&cpu,0,sizeof(cpu));
   cpu.A[7]=0xFFFFFF00; cpu.D[0]=0xFFFF8001; cpu.D[1]=0x00007FFF;
   extern void movemw_demo(void);
   movemw_demo();

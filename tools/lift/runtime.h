@@ -20,6 +20,10 @@ static inline void move_flags32(uint32_t r){ cpu.SR &= ~0x0003; if(r==0) cpu.SR|
 static inline void cmp_flags8(uint8_t d, uint8_t s){ uint8_t r=d-s; cpu.SR&=~0x000F; if((int8_t)r<0)cpu.SR|=0x0008; if(r==0)cpu.SR|=0x0004; if(((d^s)&(d^r)&0x80)!=0)cpu.SR|=0x0002; if(d<s)cpu.SR|=0x0001; }
 static inline void cmp_flags16(uint16_t d, uint16_t s){ uint16_t r=d-s; cpu.SR&=~0x000F; if((int16_t)r<0)cpu.SR|=0x0008; if(r==0)cpu.SR|=0x0004; if(((d^s)&(d^r)&0x8000)!=0)cpu.SR|=0x0002; if(d<s)cpu.SR|=0x0001; }
 static inline void add_flags16(uint16_t d, uint16_t s, uint16_t *out){ uint32_t w=(uint32_t)d+(uint32_t)s; uint16_t r=(uint16_t)w; cpu.SR&=~0x001F; if(w&0x10000)cpu.SR|=0x0011; if(((~(d^s))&(d^r)&0x8000)!=0)cpu.SR|=0x0002; if((int16_t)r<0)cpu.SR|=0x0008; if(r==0)cpu.SR|=0x0004; *out=r; }
+static inline void sub_flags16(uint16_t d, uint16_t s, uint16_t *out){ uint16_t r=d-s; cpu.SR&=~0x001F; if(d<s)cpu.SR|=0x0011; if((((d^s))&(d^r)&0x8000)!=0)cpu.SR|=0x0002; if((int16_t)r<0)cpu.SR|=0x0008; if(r==0)cpu.SR|=0x0004; *out=r; }
+static inline void sub_flags32(uint32_t d, uint32_t s, uint32_t *out){ uint32_t r=d-s; cpu.SR&=~0x001F; if(d<s)cpu.SR|=0x0011; if((((d^s))&(d^r)&0x80000000)!=0)cpu.SR|=0x0002; if((int32_t)r<0)cpu.SR|=0x0008; if(r==0)cpu.SR|=0x0004; *out=r; }
+static inline void cmpa_flags32(uint32_t d, int32_t s){ uint32_t u=(uint32_t)s, r=d-u; cpu.SR&=~0x000F; if((int32_t)r<0)cpu.SR|=0x0008; if(r==0)cpu.SR|=0x0004; if((((d^u))&(d^r)&0x80000000)!=0)cpu.SR|=0x0002; if(d<u)cpu.SR|=0x0001; }
+static inline void tst_flags32(uint32_t v){ cpu.SR&=~0x000F; if((int32_t)v<0)cpu.SR|=0x0008; if(v==0)cpu.SR|=0x0004; }
 static inline void tst_flags16(uint16_t v){ cpu.SR&=~0x000F; if((int16_t)v<0)cpu.SR|=0x0008; if(v==0)cpu.SR|=0x0004; }
 static inline void tst_flags8(uint8_t v){ cpu.SR&=~0x000F; if((int8_t)v<0)cpu.SR|=0x0008; if(v==0)cpu.SR|=0x0004; }
 #endif
