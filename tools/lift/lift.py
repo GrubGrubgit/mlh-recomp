@@ -49,6 +49,15 @@ def ea_w(addr):
     return addr if addr<0x8000 else 0xFF0000+addr
 out=['#include "runtime.h"']
 for e in entries: out.append('static void %s(void);' % cname(e))
+out.append('static void dispatch(uint32_t a){ switch(a){')
+_du_m={}
+for _du_a,_du_n in names.items():
+    _du_m.setdefault(_du_n,[]).append(_du_a)
+for _du_e in entries:
+    if _du_e in _du_m:
+        for _du_a in sorted(_du_m[_du_e]):
+            out.append('  case 0x%X: %s(); break;' % (_du_a, cname(_du_e)))
+out.append('  default: break; } }')
 for e in entries:
     g=groups[e]
     out.append('static void __attribute__((used)) %s(void) {' % cname(e))
@@ -2620,6 +2629,28 @@ for e in entries:
             ix='(int32_t)cpu.D[%d]' % x if L else '(int32_t)(int16_t)(cpu.D[%d] & 0xFFFF)' % x
             out.append('  { uint8_t _r; add_flags8(cpu.D[%d] & 0xFF, RD8(0x%X + %s), &_r); cpu.D[%d] = (cpu.D[%d] & 0xFFFFFF00) | _r; cpu.cycles += 4; }' % (d, base, ix, d, d))
             continue
+        m=re.match(r'jmp\s+\$([0-9a-fA-F]+)\(pc\)$', op)
+        if m:
+            ta=int(m.group(1),16)
+            assert ta in names, 'jmp(pc) to unknown $%x' % ta
+            out.append('  %s(); return;' % cname(names[ta]))
+            continue
+        m=re.match(r'jsr\s+\(a([0-7])\)$', op)
+        if m:
+            a=int(m.group(1))
+            out.append('  dispatch(cpu.A[%d]);' % a)
+            continue
+        m=re.match(r'jmp\s+\(a([0-7])\)$', op)
+        if m:
+            a=int(m.group(1))
+            out.append('  dispatch(cpu.A[%d]); return;' % a)
+            continue
+        m=re.match(r'jsr\s+\(a([0-7]),d([0-7])(\.l)?\)$', op)
+        if m:
+            b=int(m.group(1)); x=int(m.group(2)); L=m.group(3) is not None
+            ix='(int32_t)cpu.D[%d]' % x if L else '(int32_t)(int16_t)(cpu.D[%d] & 0xFFFF)' % x
+            out.append('  { uint32_t _t = RD32(cpu.A[%d] + %s); dispatch(_t); }' % (b, ix))
+            continue
         raise AssertionError('unhandled op: '+op)
     out.append('}')
 open(dst,'w').write('\n'.join(out)+'\n')
@@ -2638,3 +2669,5 @@ print('lifted', len(entries), 'entries ->', dst)
 # v9s_pea32_20261206
 
 # v9t_pcrel_20261206
+
+# v9u_dispatch_20261206
