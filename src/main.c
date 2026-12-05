@@ -18,7 +18,7 @@ int main(int argc, char **argv) {
   long i;
   for (i = 0; i < n && !stop_flag; i++) { exec_one();
     if (i == dumpat) { int k; for (k = 0; k < 8; k++) printf("d%d=%08x ", k, cpu.d[k]); printf("\n");
-      for (k = 0; k < 8; k++) printf("a%d=%08x ", k, cpu.a[k]); printf("\n"); printf("sr=%04x usp=%08x\n", cpu.sr, usp_val); } }
+      for (k = 0; k < 8; k++) printf("a%d=%08x ", k, cpu.a[k]); printf("\n"); printf("sr=%04x usp=%08x\n", cpu.sr, usp_val); printf("stk=%08x %08x\n", mread32(cpu.a[7]), mread32(cpu.a[7]+4)); } }
   if (trace_fp) fclose(trace_fp);
   printf("steps=%ld pc=%06x sp=%08x stop=%d %s\n", i, cpu.pc & 0xFFFFFF, cpu.a[7], stop_flag, stop_msg);
   return 0;
