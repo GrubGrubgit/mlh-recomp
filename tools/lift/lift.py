@@ -128,10 +128,13 @@ for e in entries:
             out.append('  { uint32_t _ea = cpu.A[%d] + 0x%X; uint8_t _b = RD8(_ea); if (_b & (1<<%d)) cpu.SR &= ~0x0004; else cpu.SR |= 0x0004; WR8(_ea, _b | (1<<%d)); cpu.cycles += 4; }' % (a, disp, bit, bit))
             continue
         m=re.match(r'(b\w+)\.(b|w)\s+\$([0-9a-fA-F]+)$', op)
-        if m:
+        if m:  # v14_bsr_20261206 (bsr = call+return, even for own-head recursion)
             how, ta = m.group(1), int(m.group(3),16)
             assert ta in names, 'branch to unknown '+chr(36)+'%x' % ta
             tgt = cname(names[ta]) if ta in names else cname(names.get(ta))
+            if how == 'bsr':
+                out.append('  %s(); return;' % tgt)
+                continue
             if entry_of.get(names[ta])==e:
                 out.append('  %s' % bcc(how, tgt))
             elif BCC[how] is None:
@@ -140,8 +143,11 @@ for e in entries:
                 out.append('  if (%s) { %s(); return; }' % (BCC[how], tgt))
             continue
         m=re.match(r'(b\w+)\.(b|w)\s+([A-Za-z_][A-Za-z0-9_]*)$', op)
-        if m:
+        if m:  # v14_bsr_20261206 (bsr = call+return, even for own-head recursion)
             how, tgt = m.group(1), m.group(3)
+            if how == 'bsr':
+                out.append('  %s(); return;' % cname(tgt))
+                continue
             if entry_of.get(tgt)==e:
                 out.append('  %s' % bcc(how, cname(tgt)))
             elif BCC[how] is None:
@@ -317,9 +323,9 @@ for e in entries:
             ea=(0xFF0000+(0x10000-n)) if neg or n>=0x8000 else n
             out.append('  { uint16_t _d = RD16(0x%X); cpu.cycles += 4; cmp_flags16(_d, 0x%X); }' % (ea, imm))
             continue
-        m=re.match(r'b(chg|clr)(\.\w)?\s+#\$(\w+),\s*\$([0-9a-fA-F]+)\(a([0-7])\)$', op)
+        m=re.match(r'b(chg|clr)(\.\w)?\s+#\$(\w+),\s*\$([0-9a-fA-F]+)\(a([0-7])\)$', op)  # v13_bitchg_20261206 (groups: 1=how 2=size? 3=bit 4=disp 5=reg)
         if m:
-            how, bit, disp, a = m.group(1), int(m.group(2),16), int(m.group(3),16), int(m.group(4))
+            how, bit, disp, a = m.group(1), int(m.group(3),16), int(m.group(4),16), int(m.group(5))
             upd = '_b ^ (1<<%d)' % bit if how=='chg' else '_b & ~(1<<%d)' % bit
             out.append('  { uint32_t _ea = cpu.A[%d] + 0x%X; uint8_t _b = RD8(_ea); if (_b & (1<<%d)) cpu.SR &= ~0x0004; else cpu.SR |= 0x0004; WR8(_ea, %s); cpu.cycles += 4; }' % (a, disp, bit, upd))
             continue
