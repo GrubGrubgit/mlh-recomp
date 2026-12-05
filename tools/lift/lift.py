@@ -65,6 +65,26 @@ def ea_w(addr):
     return addr if addr<0x8000 else 0xFF0000+addr
 entry_cnames=set()  # v20_nosplit_20261206
 for _e in entries: entry_cnames.add(re.sub(r'[^A-Za-z0-9_]', '_', _e))
+top_alias=set()  # v21_topalias_20261206: entries with a jump-to-own-head (loop, not call)
+for _e in entries:
+    _heads=set([_a for _a,_n in names.items() if cname(_n)==cname(_e)])
+    for _k,_v in groups[_e]['items']:
+        if _k!='op':
+            continue
+        _op=_v
+        _isbr=_op.startswith(('bra.','bne.','beq.','bpl.','bmi.','bcc.','bhs.','bcs.','blo.','bvc.','bvs.','bge.','blt.','bgt.','ble.','bhi.','bls.','jmp ','db'))
+        if not _isbr:
+            continue
+        _hit=False
+        for _ha in _heads:
+            if re.search(r'\$%x(?![0-9a-fA-F])' % _ha, _op):
+                _hit=True
+                break
+        if not _hit and _e in re.findall(r'[A-Za-z_][A-Za-z0-9_]*', _op):
+            _hit=True
+        if _hit:
+            top_alias.add(_e)
+            break
 out=['#include "runtime.h"']
 for e in entries: out.append('static void %s(void);' % cname(e))
 out.append('static void __attribute__((used)) dispatch(uint32_t a){ switch(a){')
@@ -79,6 +99,8 @@ out.append('  default: break; } }')
 for e in entries:
     g=groups[e]
     out.append('static void __attribute__((used)) %s(void) {' % cname(e))
+    if e in top_alias:
+        out.append('  %s_top:;' % cname(e))
     for kind, v in g['items']:
         if kind=='label':
             out.append('  %s:;' % cname(v))
@@ -138,8 +160,11 @@ for e in entries:
             if how == 'bsr':
                 out.append('  %s(); return;' % tgt)
                 continue
-            if entry_of.get(names[ta])==e and tgt not in entry_cnames:  # v20_nosplit_20261206
-                out.append('  %s' % bcc(how, tgt))
+            if entry_of.get(names[ta])==e:  # v21_topalias_20261206 (self-head = loop)
+                if tgt not in entry_cnames:
+                    out.append('  %s' % bcc(how, tgt))
+                else:
+                    out.append('  goto %s_top;' % cname(e))
             elif BCC[how] is None:
                 out.append('  %s(); return;' % tgt)
             else:
@@ -151,8 +176,11 @@ for e in entries:
             if how == 'bsr':
                 out.append('  %s(); return;' % cname(tgt))
                 continue
-            if entry_of.get(tgt)==e and cname(tgt) not in entry_cnames:  # v20_nosplit_20261206
-                out.append('  %s' % bcc(how, cname(tgt)))
+            if entry_of.get(tgt)==e:  # v21_topalias_20261206 (self-head = loop)
+                if cname(tgt) not in entry_cnames:
+                    out.append('  %s' % bcc(how, cname(tgt)))
+                else:
+                    out.append('  goto %s_top;' % cname(e))
             elif BCC[how] is None:
                 out.append('  %s(); return;' % cname(tgt))
             else:
@@ -678,14 +706,20 @@ for e in entries:
             else:
                 tgt=cname(targ); tentry=entry_of.get(targ)
             if cc=='ra':
-                if tentry==e and tgt not in entry_cnames:  # v20_nosplit_20261206
-                    out.append('  { uint16_t _c = (cpu.D[%d] & 0xFFFF) - 1; cpu.D[%d] = (cpu.D[%d] & 0xFFFF0000) | _c; cpu.cycles += 2; if (_c != 0xFFFF) goto %s; }' % (d, d, d, tgt))
+                if tentry==e:  # v21_topalias_20261206 (self-head = loop)
+                    if tgt not in entry_cnames:
+                        out.append('  { uint16_t _c = (cpu.D[%d] & 0xFFFF) - 1; cpu.D[%d] = (cpu.D[%d] & 0xFFFF0000) | _c; cpu.cycles += 2; if (_c != 0xFFFF) goto %s; }' % (d, d, d, tgt))
+                    else:
+                        out.append('  { uint16_t _c = (cpu.D[%d] & 0xFFFF) - 1; cpu.D[%d] = (cpu.D[%d] & 0xFFFF0000) | _c; cpu.cycles += 2; if (_c != 0xFFFF) goto %s_top; }' % (d, d, d, cname(e)))
                 else:
                     out.append('  { uint16_t _c = (cpu.D[%d] & 0xFFFF) - 1; cpu.D[%d] = (cpu.D[%d] & 0xFFFF0000) | _c; cpu.cycles += 2; if (_c != 0xFFFF) { %s(); return; } }' % (d, d, d, tgt))
             else:
                 assert ('b'+cc) in BCC, 'unknown dbcc '+cc
-                if tentry==e and tgt not in entry_cnames:  # v20_nosplit_20261206
-                    out.append('  { if (%s) {} else { uint16_t _c = (cpu.D[%d] & 0xFFFF) - 1; cpu.D[%d] = (cpu.D[%d] & 0xFFFF0000) | _c; cpu.cycles += 2; if (_c != 0xFFFF) goto %s; } }' % (BCC['b'+cc], d, d, d, tgt))
+                if tentry==e:  # v21_topalias_20261206 (self-head = loop)
+                    if tgt not in entry_cnames:
+                        out.append('  { if (%s) {} else { uint16_t _c = (cpu.D[%d] & 0xFFFF) - 1; cpu.D[%d] = (cpu.D[%d] & 0xFFFF0000) | _c; cpu.cycles += 2; if (_c != 0xFFFF) goto %s; } }' % (BCC['b'+cc], d, d, d, tgt))
+                    else:
+                        out.append('  { if (%s) {} else { uint16_t _c = (cpu.D[%d] & 0xFFFF) - 1; cpu.D[%d] = (cpu.D[%d] & 0xFFFF0000) | _c; cpu.cycles += 2; if (_c != 0xFFFF) goto %s_top; } }' % (BCC['b'+cc], d, d, d, cname(e)))
                 else:
                     out.append('  { if (%s) {} else { uint16_t _c = (cpu.D[%d] & 0xFFFF) - 1; cpu.D[%d] = (cpu.D[%d] & 0xFFFF0000) | _c; cpu.cycles += 2; if (_c != 0xFFFF) { %s(); return; } } }' % (BCC['b'+cc], d, d, d, tgt))
             continue
@@ -1558,8 +1592,11 @@ for e in entries:
         if m:
             ta=int(m.group(1),16)
             assert ta in names, 'jmp to unknown $%x' % ta
-            if entry_of.get(names[ta])==e and cname(names[ta]) not in entry_cnames:  # v20_nosplit_20261206
-                out.append('  goto %s;' % cname(names[ta]))
+            if entry_of.get(names[ta])==e:  # v21_topalias_20261206 (self-head = loop)
+                if cname(names[ta]) not in entry_cnames:
+                    out.append('  goto %s;' % cname(names[ta]))
+                else:
+                    out.append('  goto %s_top;' % cname(e))
             else:
                 out.append('  %s(); return;' % cname(names[ta]))
             continue
@@ -2696,8 +2733,11 @@ for e in entries:
         if m:
             ta=int(m.group(1),16)
             assert ta in names, 'jmp(pc) to unknown $%x' % ta
-            if entry_of.get(names[ta])==e and cname(names[ta]) not in entry_cnames:  # v20_nosplit_20261206
-                out.append('  goto %s;' % cname(names[ta]))
+            if entry_of.get(names[ta])==e:  # v21_topalias_20261206 (self-head = loop)
+                if cname(names[ta]) not in entry_cnames:
+                    out.append('  goto %s;' % cname(names[ta]))
+                else:
+                    out.append('  goto %s_top;' % cname(e))
             else:
                 out.append('  %s(); return;' % cname(names[ta]))
             continue
@@ -2797,9 +2837,11 @@ for e in entries:
             base=int(m.group(1),16)&0xFFFFFF; x=int(m.group(2))
             rows=dismap.get(base)
             if rows:
-                def _swcase(o_t):  # v20_nosplit_20261206 (F_ heads are functions: call)
+                def _swcase(o_t, _e=e):  # v21_topalias_20261206 (F_ heads called; own head loops)
                     o,t=o_t
                     if cname(t) in entry_cnames:
+                        if cname(t)==cname(_e):
+                            return 'case 0x%X: goto %s_top;' % (o, cname(_e))
                         return 'case 0x%X: %s(); return;' % (o, cname(t))
                     return 'case 0x%X: goto %s;' % (o, cname(t))
                 sw=' '.join(_swcase(ot) for ot in sorted(rows))
