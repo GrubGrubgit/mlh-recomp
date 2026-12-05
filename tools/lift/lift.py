@@ -157,8 +157,8 @@ for e in entries:
             how, ta = m.group(1), int(m.group(3),16)
             assert ta in names, 'branch to unknown '+chr(36)+'%x' % ta
             tgt = cname(names[ta]) if ta in names else cname(names.get(ta))
-            if how == 'bsr':
-                out.append('  %s(); return;' % tgt)
+            if how == 'bsr':  # v23_bsr_fallthrough_20261206 (bsr = subroutine call like jsr: fall through; tail-position rts follows naturally)
+                out.append('  %s();' % tgt)
                 continue
             if entry_of.get(names[ta])==e:  # v21_topalias_20261206 (self-head = loop)
                 if tgt not in entry_cnames:
@@ -173,8 +173,8 @@ for e in entries:
         m=re.match(r'(b\w+)\.(b|w)\s+([A-Za-z_][A-Za-z0-9_]*)$', op)
         if m:  # v14_bsr_20261206 (bsr = call+return, even for own-head recursion)
             how, tgt = m.group(1), m.group(3)
-            if how == 'bsr':
-                out.append('  %s(); return;' % cname(tgt))
+            if how == 'bsr':  # v23_bsr_fallthrough_20261206 (bsr = subroutine call like jsr: fall through; tail-position rts follows naturally)
+                out.append('  %s();' % cname(tgt))
                 continue
             if entry_of.get(tgt)==e:  # v21_topalias_20261206 (self-head = loop)
                 if cname(tgt) not in entry_cnames:
