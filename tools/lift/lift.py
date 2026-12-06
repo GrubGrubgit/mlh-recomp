@@ -1,5 +1,5 @@
 # lift.py v1: 68k subset -> portable C (one C fn per entry label, goto labels inside)
-# Handles: move.w Dn,$xxxx.w ; moveq ; nop ; rts/rte/rtr/trapv ; lea.l $xxxx.w,aN ; clr.l (aN)[+] ;
+# Handles: move.w Dn,$xxxx.w ; moveq ; nop ; rts/rte/rtr/trapv ; move-sr/usp ; lea.l $xxxx.w,aN ; clr.l (aN)[+] ;
 #          btst.b #N,$disp(aN) ; bset.b #N,$disp(aN) ; bra/bne/beq to local label ;
 #          move.l $xxxx.w,(aN)
 import sys, re
@@ -583,7 +583,7 @@ for _ei, e in enumerate(entries):
                 b2=int(mm.group(1))
                 out.append('  { cpu.A[%d] -= 2; WR16(cpu.A[%d], 0x%X); cpu.cycles += 4; move_flags16(0x%X); }' % (b2, b2, imm, imm))
                 continue
-            raise AssertionError('move.w-imm dst '+dst2)
+            pass  # v26: unknown move.w-imm dst falls through (e.g. sr) to later patterns; truly-unknown ops still hit the final unhandled-op assert
         m=re.match(r'move\.b\s+#\$([0-9a-fA-F]+),\s*d([0-7])$', op)
         if m:
             imm=int(m.group(1),16)&0xFF; d=int(m.group(2))
@@ -3001,6 +3001,47 @@ for _ei, e in enumerate(entries):
             neg=m.group(1) is not None; n=int(m.group(2),16); d=int(m.group(3))
             ea=(0xFF0000+(0x10000-n)) if neg or n>=0x8000 else n
             out.append('  { uint32_t _r; add_flags32(cpu.D[%d], RD32(0x%X), &_r); cpu.D[%d] = _r; cpu.cycles += 6; }' % (d, ea, d))
+            continue
+        m=re.match(r'ror[.]b #[$]([0-9a-fA-F]+), *d([0-7])$', op)
+        if m:  # v26_rorb_20261206 (reset init; X kept, V=0, C=last out)
+            cnt=int(m.group(1),16); d=int(m.group(2))
+            if cnt==0: cnt=8
+            out.append('  { uint8_t _v = cpu.D[%d] & 0xFF; uint8_t _c = 0; for (int _i = 0; _i < %d; _i++) { _c = _v & 1; _v = (_v >> 1) | (_c << 7); } cpu.D[%d] = (cpu.D[%d] & 0xFFFFFF00) | _v; uint16_t _x = cpu.SR & 0x0010; cpu.SR &= ~0x001F; cpu.SR |= _x; if (_c) cpu.SR |= 0x0001; if (_v & 0x80) cpu.SR |= 0x0008; if (_v == 0) cpu.SR |= 0x0004; cpu.cycles += 2; }' % (d, cnt, d, d))
+            continue
+        m=re.match(r'adda[.]l [(]a([0-7])[)][+], *a([0-7])$', op)
+        if m:  # v26_addalpi_20261206 (reset init; ADDA: no flags)
+            s,a=int(m.group(1)),int(m.group(2))
+            out.append('  { uint32_t _v = RD32(cpu.A[%d]); cpu.A[%d] += 4; cpu.A[%d] += _v; cpu.cycles += 6; }' % (s, s, a))
+            continue
+        m=re.match(r'andi[.]l #[$]([0-9a-fA-F]+), *d([0-7])$', op)
+        if m:  # v26_andil_20261206 (reset init; logic: X kept, V=C=0)
+            imm=int(m.group(1),16); d=int(m.group(2))
+            out.append('  { uint32_t _r = cpu.D[%d] & 0x%X; cpu.D[%d] = _r; and_flags32(_r); cpu.cycles += 2; }' % (d, imm, d))
+            continue
+        m=re.match(r'addi[.]l #[$]([0-9a-fA-F]+), *d([0-7])$', op)
+        if m:  # v26_addil_20261206 (reset init)
+            imm=int(m.group(1),16); d=int(m.group(2))
+            out.append('  { uint32_t _r; add_flags32(cpu.D[%d], 0x%X, &_r); cpu.D[%d] = _r; cpu.cycles += 2; }' % (d, imm, d))
+            continue
+        m=re.match(r'subi[.]b #[$]([0-9a-fA-F]+), *d([0-7])$', op)
+        if m:  # v26_subib_20261206 (reset init)
+            imm=int(m.group(1),16)&0xFF; d=int(m.group(2))
+            out.append('  { uint8_t _r; sub_flags8(cpu.D[%d] & 0xFF, 0x%X, &_r); cpu.D[%d] = (cpu.D[%d] & 0xFFFFFF00) | _r; cpu.cycles += 2; }' % (d, imm, d, d))
+            continue
+        m=re.match(r'move[.]w #[$]([0-9a-fA-F]+), *sr$', op)
+        if m:  # v26_movetosr_20261206 (reset enters supervisor/IPL7)
+            imm=int(m.group(1),16)&0xFFFF
+            out.append('  cpu.SR = 0x%X; cpu.cycles += 12;  /* v26_movetosr */' % imm)
+            continue
+        m=re.match(r'move([.]wl)? a([0-7]), *usp$', op)
+        if m:  # v26_usp_20261206 (reset parks USP; no reader anywhere)
+            a=int(m.group(2))
+            out.append('  cpu_usp = cpu.A[%d]; cpu.cycles += 4;  /* v26_usp */' % a)
+            continue
+        m=re.match(r'move([.]wl)? usp, *a([0-7])$', op)
+        if m:  # v26_usp_20261206 (no sites; tracked value for honesty)
+            a=int(m.group(2))
+            out.append('  cpu.A[%d] = cpu_usp; cpu.cycles += 4;  /* v26_usp */' % a)
             continue
         m=re.match(r'illegal$', op)
         if m:

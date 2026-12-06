@@ -27,7 +27,10 @@ names = traverse.load_names()
 #             (0x14142) vectors are bare `rte` - nothing to lift or invoke.
 #   0x13FD2 = trampoline into rink_oscillator: cov-hockey hit x1, no static
 #             caller (reached via callback chain or init path).
-VECTOR_ENTRIES = {0x13F96: 'vblank_handler', 0x13FD2: 'vblank_sub_13fd2'}
+# v26_reset_20261206: 0x200 = cold-boot reset (TMSS/VDP/Z80/RAM init, enters
+# game). Fault/trap clusters skipped deliberately (0x6b8 stop/rte handlers,
+# 0x14144+ trap stubs; real faults surface via lift_trap).
+VECTOR_ENTRIES = {0x13F96: 'vblank_handler', 0x13FD2: 'vblank_sub_13fd2', 0x200: 'reset'}
 names.update(VECTOR_ENTRIES)
 LAB = sorted([a for a in names if a >= 0x200])
 ENDOF = {a: LAB[i + 1] for i, a in enumerate(LAB[:-1])}
