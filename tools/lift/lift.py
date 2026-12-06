@@ -96,7 +96,7 @@ for _du_e in entries:
         for _du_a in sorted(_du_m[_du_e]):
             out.append('  case 0x%X: %s(); break;' % (_du_a, cname(_du_e)))
 out.append('  default: break; } }')
-for e in entries:
+for _ei, e in enumerate(entries):
     g=groups[e]
     out.append('static void __attribute__((used)) %s(void) {' % cname(e))
     if e in top_alias:
@@ -2998,6 +2998,9 @@ for e in entries:
             out.append('  { lift_trap(); return; }')
             continue
         raise AssertionError('unhandled op: '+op)
+    # v24_fallthrough_20261206: fall off the end executes the next ROM entry.
+    if _ei < len(entries) - 1:
+        out.append('  ' + cname(entries[_ei + 1]) + '();')
     out.append('}')
 _used_top=set()  # v22_deadtop_20261206: drop _top aliases no goto references
 # v22b_deadtop_fix_20261206: plain-token scan (no regex escaping pitfalls)
