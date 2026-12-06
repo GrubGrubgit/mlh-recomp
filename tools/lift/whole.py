@@ -69,7 +69,7 @@ TABLE_SITES = [
     (0x178aa, 0x178c6, 0x178d8, 0x178f0),
 ]
 
-EXTRA_SEEDS = [0x14a6a, 0x159b6, 0x1432c, 0x14330, 0x14334, 0x1095e]
+EXTRA_SEEDS = [0x14a6a, 0x159b6, 0x1432c, 0x14334, 0x1095e]  # v24_cascade_20261206: 0x14330 is mid-cascade, not an arm
 
 # jmp-pc-idx entries per site base: table hits computed in dispatch_entries();
 # non-table sites explicit here (fade bra-table run, Duff span, skip pads).
@@ -93,10 +93,8 @@ def dispatch_entries():
             if base + w in S:
                 hits.add(base + w)
         ent[base] = sorted(hits)
-    for base, span in ((0x159b6, 64), (0x1432c, 16)):
-        fn = max([a for a in LAB if a <= base])
-        S = sweep(fn, ENDOF[fn])
-        ent[base] = sorted([a for a in S if base <= a < base + span])
+    for base in (0x159b6, 0x1432c):  # v24_cascade_20261206: stride-8 computed-goto arms (index pre-scaled); span-sweep collected 2-byte slots wrongly
+        ent[base] = [base + 8 * k for k in range(8)]
     return ent
 
 
