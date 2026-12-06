@@ -32,6 +32,34 @@ names = traverse.load_names()
 # 0x14144+ trap stubs; real faults surface via lift_trap).
 VECTOR_ENTRIES = {0x13F96: 'vblank_handler', 0x13FD2: 'vblank_sub_13fd2', 0x200: 'reset'}
 names.update(VECTOR_ENTRIES)
+# v28_faultcont_20261206: 0x20DE = continuation of F_20C0_boot_init past the
+# $FFFF word at 0x20DC (Line-F; vector 11 at 0x14146 is a bare rte, so on
+# hardware it faults and resumes at 0x20DE as a 2-byte nop). The walker stops
+# at $FFFF, truncating the F_20C0 true body (jsr chain incl the 0x148F0 vblank
+# registrar); seeding 0x20DE lets the island fixpoint pick up the tail.
+names[0x20DE] = 'island_20de'
+# v32_picstubs_20261206: lea-imm/jsr-(An) picture-codec callbacks, unreachable 
+# except via register-indirect (F_15a70 dispatches A2=0x15a5c/0x15a6a; 0x14602 jmps 
+# A0=0x15ab8/0x15abe). The silent dispatch default dropped all their E526/E626 
+# pixel writes (PROVEN by DISPATCH-MISS probe: 15a6a x20 + 15abe x2 over 9 frames; 
+# 15a5c/15ab8 are the same-class free-path twins, needed when title_free runs).
+names[0x15A5C] = 'island_15a5c'
+names[0x15A6A] = 'island_15a6a'
+names[0x15AB8] = 'island_15ab8'
+names[0x15ABE] = 'island_15abe'
+# v33_inlinedata_20261206: ROM 0x20C6 jsr $141a8 is followed by inline DATA
+# (VDP reg table 0x20CC..0x20DB + $FFFF terminator at 0x20DC), not code.
+# F_141a8 opens with movea.l (a7)+,a0: pops the jsr return address (= table
+# base), F_1419e walks the table to $FFFF, then jmp (a0) lands on the resume
+# addr (0x20DE, a v28 entry). PROVEN by capstone of 0x20B0.. (jsr/table/ffff/
+# jsr-13fd2): lift ran table bytes as or.b/sbcd code AND F_141a8 walked 211
+# garbage VDP words (probe4182 log), so every CA shadow was wrong (CA65 1f vs
+# 04, CA67 6e vs 64, CA71+ nonzero vs 0, CA7D 00 vs 81). Survey: only two
+# entry-poppers exist (0x141A8, 0xADC2); 0xADC2 is bcc/jmp-reached (stack
+# args, no return pushed) so only 0x141A8 needs the push+skip treatment.
+# (Corrects the v28 note: no fault/resume involved, the $FFFF is the table
+# terminator the reader stops at.)
+INLINE_DATA_FNS = {0x141A8}
 LAB = sorted([a for a in names if a >= 0x200])
 ENDOF = {a: LAB[i + 1] for i, a in enumerate(LAB[:-1])}
 LAST_END = len(rom)
@@ -90,6 +118,17 @@ EXTRA_ENTRIES = {
     0x14a6a: [0x14a6a + 2 * k for k in range(8)],
 }
 
+
+def inline_resume(site, size, cap=256):
+    a = site + size
+    while cap > 0:
+        cap -= 1
+        if a + 1 >= len(rom):
+            return None
+        if rom[a] == 255 and rom[a+1] == 255:
+            return a + 2
+        a += 2
+    return None
 
 def dispatch_entries():
     """{site_base: [entry addrs]} for every jmp $BASE(pc,dN) site."""
@@ -196,6 +235,8 @@ def closure(fn, end, code, entries):
                 t = abs_target(op)
             if t is not None and fn <= t < end:
                 work.append(t)
+            if mn in ("bsr", "jsr") and t in INLINE_DATA_FNS:
+                continue  # inline-data reader consumes fall-through bytes as data; resume reached at runtime via its jmp (a0)
             nxt = cur + ins.size
             work.append(nxt)
             continue

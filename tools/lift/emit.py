@@ -158,7 +158,14 @@ def main():
                 lab = "L_%x" % c
                 snip.append(lab + ":")
                 name_rows.append("%x,%s" % (c, lab))
-            snip.append("  " + whole.optext(c, code[c]))
+            _op = whole.optext(c, code[c])
+            _ins = code[c]
+            _inl = _ins.mnemonic.split(".")[0] in ("jsr", "bsr") and ctl_target(_op, _ins) in whole.INLINE_DATA_FNS
+            if _inl:
+                snip.append("  pea.l $%x.l" % (c + _ins.size))  # v33_inlinedata_20261206: push inline-table base for (a7)+ popper
+            snip.append("  " + _op)
+            if _inl:
+                snip.append("  rts")  # v33: site never regains control (reader jumps to resume); return suppresses v24 fall-through call (dead after return)
     for b in sorted(entries):
         for e in sorted(entries[b]):
             tgt = fname(e) if e in entry_heads else "L_%x" % e

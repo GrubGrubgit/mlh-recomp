@@ -16,6 +16,7 @@ extern uint8_t *MEM;
 // (open bus unmodeled), PAL bit 0 (USA ROM). Data-port writes dropped + counted;
 // data-port reads return 0 + counted (backing VRAM arrives iff counter fires).
 // Pads idle (no buttons, TH echoed). Z80 muted (driver upload buffered).
+// Vblank delivery is IPL-gated: vblank sets a pending latch, handler runs only when ((SR>>8)&7) < 6 (reset/checksum parks at IPL 7 with SR=2700; ungated delivery runs the handler mid-checksum and diverges from hardware).
 #include <setjmp.h>
 static int pump_enabled = 0;
 static void (*pump_vblank_fn)(void) = 0;
@@ -23,148 +24,291 @@ static long pump_frame = 0;
 static long pump_frame_limit = 0;
 static int pump_depth = 0;
 static unsigned long pump_ops = 0;
-static long pump_last_vb_frame = -1;
 static jmp_buf pump_jb;
-static int pump_jb_set = 0;
+static int pump_jb_set = 1;
 static uint32_t cpu_usp = 0;
-#define PUMP_LINE_CYCLES 488L
-#define PUMP_FRAME_LINES 262L
-#define PUMP_FRAME_CYCLES (PUMP_LINE_CYCLES*PUMP_FRAME_LINES)
+#define PUMP_MCLK_LINE 3420L
+#define PUMP_MCLK_NLINES 262L
+#define PUMP_MCLK_FRAME (PUMP_MCLK_LINE*PUMP_MCLK_NLINES)
+#define PUMP_MCLK_VINT (PUMP_MCLK_LINE*224L)
+#define PUMP_VDP_COST 0L
+#define PUMP_DMA_MCLK_PER_WORD 32L
 static uint16_t vdp_reg[32];
 static uint32_t vdp_addr;
 static uint8_t vdp_cd;
 static int vdp_pending;
-static int vdp_vint;
+static int vint_pending = 0;
+static long vint_acked_frame = -1;
+static int vint_enabled = 0;
+static long dma_busy_until_mclk = 0;
+static int dma_len_recent = 0;
 static uint8_t pump_z80[0x2000];
 static uint8_t io_ctrl[8];
 static uint8_t io_th[8];
 static long pump_cnt_status, pump_cnt_data_rd, pump_cnt_data_wr, pump_cnt_hvc;
 static long pump_cnt_io_rd, pump_cnt_io_wr, pump_cnt_z80, pump_cnt_tmss, pump_cnt_rsv;
-static inline long pump_frame_idx(void){ return cpu.cycles / PUMP_FRAME_CYCLES; }
-static inline int pump_in_vblank(void){ return (cpu.cycles % PUMP_FRAME_CYCLES) >= PUMP_LINE_CYCLES*224L; }
+static long pump_cnt_dma_trig = 0;
+static long pump_cnt_refresh_mclk = 0;
+static long pump_cnt_fifo_stall_mclk = 0;
+// Refresh-corrected MCLK (fork genesis.c: REFRESH_DELAY 2 per REFRESH_INTERVAL 128:
+// +14 MCLK per 896 MCLK of 68k time, applied at sync points; global floor formula matches
+// the running-counter total exactly). Without this the phase clock runs 1.5625% slow and
+// phase-derived VDP waits (~44% of seed path) run ~386k base cycles long.
+static long pump_extra_mclk = 0;
+static long pump_rc = 0;
+static long pump_last_mclk = 0;
+static long pump_fifo_retire[4];
+static int pump_fifo_n = 0;
+static inline long pump_mclk(void){ return cpu.cycles*7L + pump_extra_mclk; }
+static inline void pump_refresh(void){ long cur = cpu.cycles*7L + pump_extra_mclk; pump_rc += cur - pump_last_mclk; pump_last_mclk = cur; long n = pump_rc / 896L; if(n){ pump_extra_mclk += 14L*n; pump_cnt_refresh_mclk += 14L*n; pump_rc %= 896L; } }
+static inline void pump_refresh_free(void){ long cur = cpu.cycles*7L + pump_extra_mclk; long before = cur - 28L; if(before < pump_last_mclk) return; pump_rc += before - pump_last_mclk; long n = pump_rc/896L; long delay = 14L*n; if(delay){ pump_rc %= 896L; pump_rc += delay; long n2 = pump_rc/896L; if(n2){ delay += 14L*n2; pump_rc %= 896L; } pump_extra_mclk += delay; pump_cnt_refresh_mclk += delay; cur += delay; } pump_last_mclk = cur; pump_rc += 28L; pump_rc %= 896L; }
+static inline void pump_refresh_nowait(void){ long cur = cpu.cycles*7L + pump_extra_mclk; pump_rc += cur - pump_last_mclk; pump_last_mclk = cur; pump_rc %= 896L; }
+#define PUMP_VDP_PHASE 762L /* v35t: phase 762 (retuned for v35s costs; fork-true K~640; absorbs ~120 residual; revisit with costs) */
+static const long PUMP_H40_HSYNC[17] = {19L,20L,20L,20L,18L,20L,20L,20L,18L,20L,20L,20L,18L,20L,20L,20L,19L};
+static inline long pump_vdp_mclk(void){ return pump_mclk() + PUMP_VDP_PHASE; }
+static inline void pump_vdp_decode(long vm, long *vc_out, long *hslot_out){
+  long pos = vm % PUMP_MCLK_FRAME;
+  long idx = pos / PUMP_MCLK_LINE;
+  long off = pos % PUMP_MCLK_LINE;
+  long vc = (idx < 235L) ? idx : (485L + (idx - 235L));
+  long hs;
+  if(vdp_reg[12] & 0x01){
+    if(off < 288L){ hs = 165L + off/16L; }
+    else if(off < 304L){ hs = 229L; }
+    else if(off < 636L){ long o = off-304L; long k = 0L; while(k < 17L && o >= PUMP_H40_HSYNC[k]){ o -= PUMP_H40_HSYNC[k]; k++; } hs = 230L + k; }
+    else if(off < 780L){ hs = 247L + (off-636L)/16L; }
+    else { hs = (off-780L)/16L; }
+  } else {
+    if(off < 300L){ hs = 133L + off/20L; }
+    else if(off < 760L){ hs = 233L + (off-300L)/20L; }
+    else { hs = (off-760L)/20L; }
+  }
+  *vc_out = vc; *hslot_out = hs;
+}
+static inline void pump_fifo_pop_expired(long cur){ while(pump_fifo_n>0 && pump_fifo_retire[0]<=cur){ for(int i=1;i<pump_fifo_n;i++) pump_fifo_retire[i-1]=pump_fifo_retire[i]; pump_fifo_n--; } }
+static inline void pump_fifo_data_write(void){ long cur = cpu.cycles*7L + pump_extra_mclk; pump_fifo_pop_expired(cur); if(pump_fifo_n>=4){ long wait = pump_fifo_retire[0]-cur; if(wait>0){ long add68=(wait+6L)/7L; cpu.cycles+=add68; pump_cnt_fifo_stall_mclk += add68*7L; cur = cpu.cycles*7L + pump_extra_mclk; } pump_fifo_pop_expired(cur); while(pump_fifo_n>=4){ long w2=pump_fifo_retire[0]-cur; long a2=w2>0?(w2+6L)/7L:1L; cpu.cycles+=a2; pump_cnt_fifo_stall_mclk += a2*7L; cur=cpu.cycles*7L+pump_extra_mclk; pump_fifo_pop_expired(cur); } } long slot=((vdp_reg[12]&0x01)?16L:20L); pump_fifo_retire[pump_fifo_n++]=cur+slot*2L; }
+static inline long pump_frame_idx(void){ return pump_mclk() / PUMP_MCLK_FRAME; }
+static inline long pump_line(void){ return (pump_mclk() % PUMP_MCLK_FRAME) / PUMP_MCLK_LINE; }
+static inline int pump_in_vblank(void){ return pump_line() >= 224L; }
+static inline void pump_latch_update(void){
+  long m = pump_mclk();
+  long f = m / PUMP_MCLK_FRAME;
+  if(f > vint_acked_frame && (m % PUMP_MCLK_FRAME) >= PUMP_MCLK_VINT) vint_pending = 1;
+}
 static inline void pump_run_vblank(void){
   if(pump_depth || !pump_vblank_fn) return;
   pump_depth = 1;
+  vint_pending = 0;
+  { long _m = pump_mclk(); long _f = _m / PUMP_MCLK_FRAME; long _pos = _m % PUMP_MCLK_FRAME; vint_acked_frame = (_pos >= PUMP_MCLK_VINT) ? _f : _f - 1; }
   pump_vblank_fn();
   pump_depth = 0;
   if(pump_frame_limit > 0 && ++pump_frame >= pump_frame_limit && pump_jb_set) longjmp(pump_jb, 1);
 }
+static unsigned pump_tick_n = 0;
+static inline void pump_tick_slow(void){
+  pump_refresh();
+  pump_latch_update();
+  if(!pump_depth && vint_pending && ((cpu.SR >> 8) & 7) < 6) pump_run_vblank();
+}
+static inline void pump_loop_tick(void){
+  if(!pump_enabled) return;
+  if((++pump_tick_n & 63u) == 0) pump_tick_slow();
+}
 static inline void pump_advance(void){
-  if(!pump_enabled || pump_depth) return;
-  if((++pump_ops & 1023u) != 0) return;
-  long f = pump_frame_idx();
-  if(f != pump_last_vb_frame && pump_in_vblank()){
-    pump_last_vb_frame = f;
-    vdp_vint = 1;
-    pump_run_vblank();
+  if(!pump_enabled) return;
+  pump_refresh();  /* v35p_smooth_20261206: accrue every memop (fork timeslices are fine); kills 20k+ stale-rc lumps (B6 #3 +350) */
+  if((++pump_ops & 1023u) != 0){
+    if(vint_pending && !pump_depth && ((cpu.SR >> 8) & 7) < 6) pump_run_vblank();
+    return;
   }
+  pump_refresh();
+  pump_latch_update();
+  if(pump_depth) return;
+  if(vint_pending && ((cpu.SR >> 8) & 7) < 6) pump_run_vblank();
 }
 static inline uint16_t pump_status_rd(void){
+  pump_refresh_free(); pump_refresh();
+  long m = pump_mclk();
+  long vm = pump_vdp_mclk();
+  long vc, hs; pump_vdp_decode(vm, &vc, &hs);
+  long pos = vm % PUMP_MCLK_FRAME;
   uint16_t v = 0x0200;
-  if(pump_in_vblank()) v |= 0x0008;
-  if(vdp_vint) v |= 0x0080;
-  vdp_vint = 0;
   vdp_pending = 0;
+  if(pos >= PUMP_MCLK_VINT || !(vdp_reg[1] & 0x40)) v |= 0x0008;
+  if(vint_pending) v |= 0x0080;
+  if(m < dma_busy_until_mclk) v |= 0x0002;
+  if((vdp_reg[12] & 0x01) ? (hs > 178) : (hs > 233)) v |= 0x0004;
   pump_cnt_status++;
+  cpu.cycles += PUMP_VDP_COST;
+  pump_refresh_nowait();
   return v;
 }
 static inline uint16_t pump_hvc_rd(void){
-  long fc = cpu.cycles % PUMP_FRAME_CYCLES;
-  long vc = fc / PUMP_LINE_CYCLES;
-  long hc = (fc % PUMP_LINE_CYCLES) * 255L / PUMP_LINE_CYCLES;
+  pump_refresh_free(); pump_refresh();
+  long vm = pump_vdp_mclk();
+  long vc, hs; pump_vdp_decode(vm, &vc, &hs);
+  long hc = hs;
   pump_cnt_hvc++;
+  cpu.cycles += PUMP_VDP_COST;
+  pump_refresh_nowait();
   return (uint16_t)(((vc & 0xFF) << 8) | (hc & 0xFF));
 }
 static inline void pump_ctrl_wr(uint16_t w){
+  pump_refresh_free(); pump_refresh();
+  cpu.cycles += PUMP_VDP_COST;
   if(vdp_pending){
     vdp_pending = 0;
     vdp_addr = (vdp_addr & 0x3FFF) | (((uint32_t)w << 14) & 0x1C000);
     vdp_cd = (vdp_cd & 0x3C) | ((w >> 2) & 0x03);
+    {
+      long len = (vdp_reg[19] | ((long)vdp_reg[20] << 8));
+      dma_len_recent = 0;
+      if((vdp_cd & 0x20) && len > 0 && len < 0x10000 && ((vdp_reg[23] & 0x80) == 0)){
+        long wait = 64L + PUMP_DMA_MCLK_PER_WORD * len;
+        cpu.cycles += (wait + 6L) / 7L;
+        pump_rc = 0; pump_last_mclk = cpu.cycles*7L + pump_extra_mclk;
+        dma_busy_until_mclk = pump_last_mclk;
+        pump_cnt_dma_trig++;
+      } else {
+        if((vdp_cd & 0x20) && len > 0 && len < 0x10000)
+          dma_busy_until_mclk = pump_mclk() + 64L + PUMP_DMA_MCLK_PER_WORD * len;
+        pump_refresh_nowait();
+      }
+    }
     return;
   }
   vdp_addr = (vdp_addr & 0x1C000) | (w & 0x3FFF);
   vdp_cd = (vdp_cd & 0x3C) | (w >> 14);
   if((w & 0xC000) == 0x8000){
-    vdp_reg[(w >> 8) & 0x1F] = w & 0xFF;
+    uint8_t r = (w >> 8) & 0x1F; vdp_reg[r] = w & 0xFF;
+    if(r == 1){
+      int en = (w & 0x20) != 0;
+      if(en && !vint_enabled){
+        long m = pump_mclk(); long f = m / PUMP_MCLK_FRAME;
+        if((m % PUMP_MCLK_FRAME) >= PUMP_MCLK_VINT) vint_acked_frame = f;
+        pump_latch_update();
+      }
+      vint_enabled = en;
+    }
+    if(r == 19 || r == 20) dma_len_recent = 1;
   } else {
     vdp_pending = 1;
   }
+  pump_refresh_nowait();
 }
+// ---- end headless bus pump v34 ----
+// ---- bus-range handlers (v34: data-port accesses cost VDP cycles too) ----
+// VINT pending latches at vint_line even when VINT disabled (fork FLAG2_VINT_PENDING); delivery gated on enable+IPL.
+// Status bit3 = line>=224 OR display off (fork is_active = state!=INACTIVE && DISP_EN); status read clears address-pending.
+// VDP port decode (matches fork genesis.c vdp_port_read/write): 00-03 data, 04-07 control, 08-0F HVC.
+// Long writes to C00004 split halves to 04/06: BOTH hit control (second half is address completion, may trigger DMA).
 static inline uint16_t pump_rd16(uint32_t x){
   if(x >= 0xC00000 && x < 0xC00020){
-    if(x == 0xC00000) { pump_cnt_data_rd++; return 0; }
-    if(x == 0xC00004) return pump_status_rd();
-    if(x == 0xC00008) return pump_hvc_rd();
+    if(x < 0xC00004) { pump_refresh_free(); pump_refresh(); pump_cnt_data_rd++; cpu.cycles += PUMP_VDP_COST; pump_refresh_nowait(); return 0; }
+    if(x < 0xC00008) return pump_status_rd();
+    if(x < 0xC00010) return pump_hvc_rd();
     return 0;
   }
   if(x >= 0xA10000 && x < 0xA10100){
     unsigned p = (x >> 1) & 0xFF;
     pump_cnt_io_rd++;
-    if(p == 0) return 0x80;
-    if(p < 4) return (uint16_t)(0xBF | (io_th[p] & 0x40));
-    if(p < 8) return io_ctrl[p - 4];
-    return 0xFF;
+    pump_refresh_free();
+    uint16_t rv;
+    if(p == 0) rv = 0x80;
+    else if(p < 4) rv = (uint16_t)(0xBF | (io_th[p] & 0x40));
+    else if(p < 8) rv = io_ctrl[p - 4];
+    else rv = 0xFF;
+    pump_refresh_nowait();
+    return rv;
   }
-  if(x >= 0xA00000 && x < 0xA02000) { pump_cnt_z80++; return (pump_z80[x & 0x1FFF] << 8) | pump_z80[(x + 1) & 0x1FFF]; }
+  if(x >= 0xA00000 && x < 0xA02000) { pump_refresh_free(); pump_cnt_z80++; cpu.cycles += 1; uint16_t rv = (pump_z80[x & 0x1FFF] << 8) | pump_z80[(x + 1) & 0x1FFF]; pump_refresh_nowait(); return rv; }
   if(x >= 0xA11000 && x < 0xA12000) { pump_cnt_tmss++; return 0; }
   pump_cnt_rsv++;
   return (MEM[x] << 8) | MEM[(x + 1) & 0xFFFFFF];
 }
 static inline uint8_t pump_rd8(uint32_t x){
   if(x >= 0xC00000 && x < 0xC00020){
-    if(x == 0xC00004) return (uint8_t)(pump_status_rd() >> 8);
-    if(x == 0xC00005) return (uint8_t)(pump_status_rd() & 0xFF);
-    if(x == 0xC00000) { pump_cnt_data_rd++; return 0; }
+    if(x < 0xC00004) { pump_refresh_free(); pump_refresh(); pump_cnt_data_rd++; cpu.cycles += PUMP_VDP_COST; pump_refresh_nowait(); return 0; }
+    if(x < 0xC00008) { uint16_t s = pump_status_rd(); return (x & 1) ? (uint8_t)s : (uint8_t)(s >> 8); }
+    if(x < 0xC00010) { uint16_t h = pump_hvc_rd(); return (x & 1) ? (uint8_t)h : (uint8_t)(h >> 8); }
     return 0;
   }
   if(x >= 0xA10000 && x < 0xA10100){
     unsigned p = (x >> 1) & 0xFF;
     pump_cnt_io_rd++;
-    if(p == 0) return 0x80;
-    if(p < 4) return (uint8_t)(0xBF | (io_th[p] & 0x40));
-    if(p < 8) return io_ctrl[p - 4];
-    return 0xFF;
+    pump_refresh_free();
+    uint8_t rv;
+    if(p == 0) rv = 0x80;
+    else if(p < 4) rv = (uint8_t)(0xBF | (io_th[p] & 0x40));
+    else if(p < 8) rv = io_ctrl[p - 4];
+    else rv = 0xFF;
+    pump_refresh_nowait();
+    return rv;
   }
-  if(x >= 0xA00000 && x < 0xA02000) { pump_cnt_z80++; return pump_z80[x & 0x1FFF]; }
+  if(x >= 0xA00000 && x < 0xA02000) { pump_refresh_free(); pump_cnt_z80++; cpu.cycles += 1; uint8_t rv = pump_z80[x & 0x1FFF]; pump_refresh_nowait(); return rv; }
   if(x >= 0xA11000 && x < 0xA12000) { pump_cnt_tmss++; return 0; }
   pump_cnt_rsv++;
   return MEM[x];
 }
 static inline void pump_wr16(uint32_t x, uint16_t v){
-  if(x == 0xC00004){ pump_ctrl_wr(v); return; }
-  if(x == 0xC00000){ pump_cnt_data_wr++; return; }
-  if(x >= 0xC00000 && x < 0xC00020) return;
+  if(x >= 0xC00000 && x < 0xC00020){
+    if(x < 0xC00004){ pump_refresh_free(); pump_refresh(); pump_cnt_data_wr++; cpu.cycles += PUMP_VDP_COST; pump_fifo_data_write(); pump_refresh_nowait(); return; }
+    if(x < 0xC00008){ pump_ctrl_wr(v); return; }
+    return;
+  }
   if(x >= 0xA10000 && x < 0xA10100){
     unsigned p = (x >> 1) & 0xFF;
     pump_cnt_io_wr++;
+    pump_refresh_free();
     if(p >= 1 && p < 4) io_th[p] = v & 0x40;
     else if(p >= 4 && p < 8) io_ctrl[p - 4] = v & 0xFF;
+    pump_refresh_nowait();
     return;
   }
-  if(x >= 0xA00000 && x < 0xA02000){ pump_cnt_z80++; pump_z80[x & 0x1FFF] = v >> 8; pump_z80[(x + 1) & 0x1FFF] = v & 0xFF; return; }
+  if(x >= 0xA00000 && x < 0xA02000){ pump_refresh_free(); pump_cnt_z80++; cpu.cycles += 1; pump_z80[x & 0x1FFF] = v >> 8; pump_z80[(x + 1) & 0x1FFF] = v & 0xFF; pump_refresh_nowait(); return; }
   if(x >= 0xA11000 && x < 0xA12000){ pump_cnt_tmss++; return; }
   pump_cnt_rsv++;
   MEM[x] = v >> 8; MEM[(x + 1) & 0xFFFFFF] = v & 0xFF;
 }
 static inline void pump_wr8(uint32_t x, uint8_t v){
-  if(x >= 0xC00000 && x < 0xC00020){ pump_cnt_data_wr++; return; }
+  if(x >= 0xC00000 && x < 0xC00020){
+    if(x < 0xC00004){ pump_refresh_free(); pump_refresh(); pump_cnt_data_wr++; cpu.cycles += PUMP_VDP_COST; pump_fifo_data_write(); pump_refresh_nowait(); return; }
+    if(x < 0xC00008){ uint16_t w = ((uint16_t)v << 8) | v; pump_ctrl_wr(w); return; }
+    return;
+  }
   if(x >= 0xA10000 && x < 0xA10100){
     unsigned p = (x >> 1) & 0xFF;
     pump_cnt_io_wr++;
+    pump_refresh_free();
     if(p >= 1 && p < 4) io_th[p] = v & 0x40;
     else if(p >= 4 && p < 8) io_ctrl[p - 4] = v;
+    pump_refresh_nowait();
     return;
   }
-  if(x >= 0xA00000 && x < 0xA02000){ pump_cnt_z80++; pump_z80[x & 0x1FFF] = v; return; }
+  if(x >= 0xA00000 && x < 0xA02000){ pump_refresh_free(); pump_cnt_z80++; cpu.cycles += 1; pump_z80[x & 0x1FFF] = v; pump_refresh_nowait(); return; }
   if(x >= 0xA11000 && x < 0xA12000){ pump_cnt_tmss++; return; }
   pump_cnt_rsv++;
   MEM[x] = v;
 }
-// ---- end headless bus pump v26 ----
+
+#ifdef PUMP_TRACE_WRITES
+#include <sys/auxv.h>
+static FILE *pump_trace_fp = 0;
+static inline void pump_trace_wr(uint32_t x, uint8_t v){
+  if(x < 0xFFC000 || x >= 0xFFD000) return;
+  if(!pump_trace_fp){ pump_trace_fp = fopen("pump_writes.log", "w"); fprintf(pump_trace_fp, "BASE %lx\n", (unsigned long)getauxval(AT_PHDR)); }
+  if(!pump_trace_fp) return;
+  fprintf(pump_trace_fp, "W %06X %02X %p %p %p\n", x, v, __builtin_return_address(0), __builtin_return_address(1), __builtin_return_address(2));
+}
+#endif
 static inline uint8_t RD8(uint32_t a){ uint32_t x=a&0xFFFFFF; pump_advance(); if(pump_enabled&&x>=0xA00000&&x<0xFF0000) return pump_rd8(x); return MEM[x]; }
 static inline uint16_t RD16(uint32_t a){ uint32_t x=a&0xFFFFFF; pump_advance(); if(pump_enabled&&x>=0xA00000&&x<0xFF0000) return pump_rd16(x); return (MEM[x]<<8)|MEM[(x+1)&0xFFFFFF]; }
 static inline uint32_t RD32(uint32_t a){ return (RD16(a)<<16)|RD16(a+2); }
-static inline void WR8(uint32_t a,uint8_t v){ uint32_t x=a&0xFFFFFF; pump_advance(); if(pump_enabled&&x>=0xA00000&&x<0xFF0000){ pump_wr8(x,v); return; } if(x>=0x200000) MEM[x]=v; }
+static inline void WR8(uint32_t a,uint8_t v){ uint32_t x=a&0xFFFFFF; pump_advance(); if(pump_enabled&&x>=0xA00000&&x<0xFF0000){ pump_wr8(x,v); return; } if(x>=0x200000){ MEM[x]=v;
+#ifdef PUMP_TRACE_WRITES
+ pump_trace_wr(x,v);
+#endif
+ } }
 static inline void WR16(uint32_t a,uint16_t v){ uint32_t x=a&0xFFFFFF; pump_advance(); if(pump_enabled&&x>=0xA00000&&x<0xFF0000){ pump_wr16(x,v); return; } WR8(a,v>>8); WR8(a+1,v&0xFF); }
 static inline void WR32(uint32_t a,uint32_t v){ WR16(a,v>>16); WR16(a+2,v&0xFFFF); }
 // MOVE semantics (HW): V=0 C=0, X preserved, N/Z by result. Matches interp set_f(86,0)+set_f(67,0)+set_nz.

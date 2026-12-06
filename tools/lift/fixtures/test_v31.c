@@ -1,0 +1,23 @@
+#include <stdlib.h>
+#include <string.h>
+#include <assert.h>
+#include <stdio.h>
+#include "runtime.h"
+cpu_t cpu; uint8_t *MEM;
+#include "v31.c"
+int main(void){
+  MEM=calloc(1<<24,1);
+  extern void movem_abs_forms(void);
+  memset(&cpu,0,sizeof(cpu));
+  MEM[0x1CA58]=0x12; MEM[0x1CA59]=0x34; MEM[0x1CA5A]=0x56; MEM[0x1CA5B]=0x78;
+  MEM[0x1CA5C]=0x9A; MEM[0x1CA5D]=0xBC; MEM[0x1CA5E]=0xDE; MEM[0x1CA5F]=0xF0;
+  MEM[0xFFFF00]=0xAA; MEM[0xFFFF01]=0xBB; MEM[0xFFFF02]=0xCC; MEM[0xFFFF03]=0xDD;
+  cpu.D[6]=0x11223344; cpu.D[7]=0x55667788;
+  movem_abs_forms();
+  assert(cpu.D[0]==0x1234 && cpu.D[1]==0x5678);
+  assert(cpu.D[2]==0xFFFF9ABC && cpu.D[3]==0xFFFFDEF0);
+  assert(cpu.D[4]==0xFFFFAABB && cpu.D[5]==0xFFFFCCDD);
+  assert(MEM[0xFFC010]==0x11 && MEM[0xFFC011]==0x22 && MEM[0xFFC012]==0x33 && MEM[0xFFC013]==0x44);
+  assert(MEM[0xFFC014]==0x55 && MEM[0xFFC015]==0x66 && MEM[0xFFC016]==0x77 && MEM[0xFFC017]==0x88);
+  puts("v31 PASS"); return 0;
+}
