@@ -1,5 +1,5 @@
 # lift.py v1: 68k subset -> portable C (one C fn per entry label, goto labels inside)
-# Handles: move.w Dn,$xxxx.w ; moveq ; nop ; rts ; lea.l $xxxx.w,aN ; clr.l (aN)[+] ;
+# Handles: move.w Dn,$xxxx.w ; moveq ; nop ; rts/rte/rtr/trapv ; lea.l $xxxx.w,aN ; clr.l (aN)[+] ;
 #          btst.b #N,$disp(aN) ; bset.b #N,$disp(aN) ; bra/bne/beq to local label ;
 #          move.l $xxxx.w,(aN)
 import sys, re
@@ -129,6 +129,15 @@ for _ei, e in enumerate(entries):
             continue
         if op=='rts':
             out.append('  return;')
+            continue
+        if op=='rte':
+            out.append('  return;  /* v25_rte_20261206 */')
+            continue
+        if op=='rtr':
+            out.append('  return;  /* v25_rtr_20261206 */')
+            continue
+        if op=='trapv':
+            out.append('  if (cpu.SR & 0x0002) lift_trap();  /* v25_trapv_20261206 */')
             continue
         m=re.match(r'lea\.l\s+\$([0-9a-fA-F]+)\.w,\s*a([0-7])$', op)
         if m:

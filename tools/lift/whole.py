@@ -19,6 +19,16 @@ import capstone as cs
 
 rom = open(traverse.ROM_PATH, "rb").read()
 names = traverse.load_names()
+# v25_vectors_20261206: unclaimed live code (no mightyweenie label,
+# unreachable from any head). Real entries so the headless pump (and dispatch)
+# can invoke them like any function.
+#   0x13F96 = level-6 (VBLANK) handler: saves regs, walks the A5 callback chain
+#             (*(a5+6) indirect calls), pad/timer work. L2 (0x14012) and L4
+#             (0x14142) vectors are bare `rte` - nothing to lift or invoke.
+#   0x13FD2 = trampoline into rink_oscillator: cov-hockey hit x1, no static
+#             caller (reached via callback chain or init path).
+VECTOR_ENTRIES = {0x13F96: 'vblank_handler', 0x13FD2: 'vblank_sub_13fd2'}
+names.update(VECTOR_ENTRIES)
 LAB = sorted([a for a in names if a >= 0x200])
 ENDOF = {a: LAB[i + 1] for i, a in enumerate(LAB[:-1])}
 LAST_END = len(rom)
@@ -159,12 +169,12 @@ def closure(fn, end, code, entries):
         order.append(cur)
         ins = code[cur]
         op = optext(cur, ins)
-        if not any(rx.match(op) for rx in RX):
-            misses.append((cur, op))
         mn = ins.mnemonic.split(".")[0]
         raw = ins.mnemonic + " " + ins.op_str
         if mn in ("rts", "rte", "rtr", "trapv", "illegal"):
-            continue
+            continue  # path-end: never a miss (lift.py emits return/trap)
+        if not any(rx.match(op) for rx in RX):
+            misses.append((cur, op))
         if mn == "jmp" and "(a" in raw and "(pc" not in raw:
             continue  # jmp (aN): indirect tail, target unknown
         b = jmp_base(op)
