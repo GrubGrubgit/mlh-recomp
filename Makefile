@@ -1,7 +1,6 @@
 CC=gcc
 CFLAGS=-O2 -Wall
-# Product path: static lift (tools/lift -> gen). Interpreter lives in
-# reference-interp-SUPERSEDED (superseded scaffold, not built, not oracle).
+# Product path: static lift (tools/lift -> gen). Dead interpreter scaffold deleted 2026-12-07 per 8.3.
 # Gate: lift fixture tests build and pass. Oracle is the BlastEm fork + ROM.
 FIXTURES = leaf clear branch call prologue copy tst byte movem arith loop store cmp neg sys cmpb ea addr shift logic balu mvt alu2 alu3 misc3 mv2 bit idx idx2 t9q v9r v9s v9t v9u v9v v9w v9x v9y v10 v11 v12 v13 v14 v15 v16 v17 v18 v19 v20 v23 v25 v26 v27 v29 v30 v31
 test:
