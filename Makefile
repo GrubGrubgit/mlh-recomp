@@ -6,8 +6,8 @@ CFLAGS=-O2 -Wall
 FIXTURES = leaf clear branch call prologue copy tst byte movem arith loop store cmp neg sys cmpb ea addr shift logic balu mvt alu2 alu3 misc3 mv2 bit idx idx2 t9q v9r v9s v9t v9u v9v v9w v9x v9y v10 v11 v12 v13 v14 v15 v16 v17 v18 v19 v20 v23 v25 v26 v27 v29 v30 v31
 test:
 	mkdir -p ../scratch/lift-v0
-	cp tools/lift/runtime.h ../scratch/lift-v0/runtime.h
-	cp tools/lift/z80core.h ../scratch/lift-v0/z80core.h
+	cp ../engine/runtime.h ../scratch/lift-v0/runtime.h
+	cp ../engine/z80core.h ../scratch/lift-v0/z80core.h
 	for f in $(FIXTURES); do \
 	  extra=""; if [ -f tools/lift/fixtures/$${f}_names.csv ]; then extra="tools/lift/fixtures/$${f}_names.csv"; fi; if [ -f tools/lift/fixtures/$${f}_dispatch.csv ]; then extra="$$extra tools/lift/fixtures/$${f}_dispatch.csv"; fi; \
   python3 tools/lift/lift.py tools/lift/fixtures/$${f}_snip.s ../scratch/lift-v0/$${f}.c $$extra && \

@@ -1,0 +1,124 @@
+mkdir -p ../scratch/lift-v0
+cp ../engine/runtime.h ../scratch/lift-v0/runtime.h
+cp ../engine/z80core.h ../scratch/lift-v0/z80core.h
+for f in leaf clear branch call prologue copy tst byte movem arith loop store cmp neg sys cmpb ea addr shift logic balu mvt alu2 alu3 misc3 mv2 bit idx idx2 t9q v9r v9s v9t v9u v9v v9w v9x v9y v10 v11 v12 v13 v14 v15 v16 v17 v18 v19 v20 v23 v25 v26 v27 v29 v30 v31; do \
+  extra=""; if [ -f tools/lift/fixtures/${f}_names.csv ]; then extra="tools/lift/fixtures/${f}_names.csv"; fi; if [ -f tools/lift/fixtures/${f}_dispatch.csv ]; then extra="$extra tools/lift/fixtures/${f}_dispatch.csv"; fi; \
+  python3 tools/lift/lift.py tools/lift/fixtures/${f}_snip.s ../scratch/lift-v0/${f}.c $extra && \
+  cp tools/lift/fixtures/test_${f}.c ../scratch/lift-v0/test_${f}.c && \
+  gcc -O2 -Wall -I../scratch/lift-v0 -o ../scratch/lift-v0/test_${f} ../scratch/lift-v0/test_${f}.c && \
+  ../scratch/lift-v0/test_${f} || exit 1; \
+done
+lifted 1 entries -> ../scratch/lift-v0/leaf.c
+leaf PASS
+lifted 1 entries -> ../scratch/lift-v0/clear.c
+clear PASS
+lifted 1 entries -> ../scratch/lift-v0/branch.c
+branch PASS
+lifted 2 entries -> ../scratch/lift-v0/call.c
+call PASS
+lifted 1 entries -> ../scratch/lift-v0/prologue.c
+prologue PASS
+lifted 1 entries -> ../scratch/lift-v0/copy.c
+copy PASS
+lifted 1 entries -> ../scratch/lift-v0/tst.c
+tst PASS
+lifted 1 entries -> ../scratch/lift-v0/byte.c
+byte PASS
+lifted 2 entries -> ../scratch/lift-v0/movem.c
+movem PASS
+lifted 2 entries -> ../scratch/lift-v0/arith.c
+arith PASS
+lifted 1 entries -> ../scratch/lift-v0/loop.c
+loop PASS
+lifted 1 entries -> ../scratch/lift-v0/store.c
+store PASS
+lifted 2 entries -> ../scratch/lift-v0/cmp.c
+cmp PASS
+lifted 3 entries -> ../scratch/lift-v0/neg.c
+neg PASS
+lifted 3 entries -> ../scratch/lift-v0/sys.c
+sys PASS
+lifted 3 entries -> ../scratch/lift-v0/cmpb.c
+cmpb PASS
+lifted 2 entries -> ../scratch/lift-v0/ea.c
+ea PASS
+lifted 5 entries -> ../scratch/lift-v0/addr.c
+addr PASS
+lifted 4 entries -> ../scratch/lift-v0/shift.c
+shift PASS
+lifted 6 entries -> ../scratch/lift-v0/logic.c
+logic PASS
+lifted 10 entries -> ../scratch/lift-v0/balu.c
+balu PASS
+lifted 13 entries -> ../scratch/lift-v0/mvt.c
+mvt PASS
+lifted 15 entries -> ../scratch/lift-v0/alu2.c
+alu2 PASS
+lifted 11 entries -> ../scratch/lift-v0/alu3.c
+alu3 PASS
+lifted 15 entries -> ../scratch/lift-v0/misc3.c
+misc3 PASS
+lifted 11 entries -> ../scratch/lift-v0/mv2.c
+mv2 PASS
+lifted 13 entries -> ../scratch/lift-v0/bit.c
+bit PASS
+lifted 14 entries -> ../scratch/lift-v0/idx.c
+idx PASS
+lifted 11 entries -> ../scratch/lift-v0/idx2.c
+idx2 PASS
+lifted 10 entries -> ../scratch/lift-v0/t9q.c
+t9q PASS
+lifted 23 entries -> ../scratch/lift-v0/v9r.c
+v9r PASS
+lifted 13 entries -> ../scratch/lift-v0/v9s.c
+v9s PASS
+lifted 7 entries -> ../scratch/lift-v0/v9t.c
+v9t PASS
+lifted 6 entries -> ../scratch/lift-v0/v9u.c
+v9u PASS
+lifted 4 entries -> ../scratch/lift-v0/v9v.c
+v9v PASS
+lifted 9 entries -> ../scratch/lift-v0/v9w.c
+v9w PASS
+lifted 3 entries -> ../scratch/lift-v0/v9x.c
+v9x PASS
+lifted 4 entries -> ../scratch/lift-v0/v9y.c
+LIFT-TRAP
+v9y PASS
+lifted 7 entries -> ../scratch/lift-v0/v10.c
+v10 PASS
+lifted 1 entries -> ../scratch/lift-v0/v11.c
+v11 PASS
+lifted 1 entries -> ../scratch/lift-v0/v12.c
+v12 PASS
+lifted 1 entries -> ../scratch/lift-v0/v13.c
+v13 PASS
+lifted 1 entries -> ../scratch/lift-v0/v14.c
+v14 PASS
+lifted 1 entries -> ../scratch/lift-v0/v15.c
+v15 PASS
+lifted 1 entries -> ../scratch/lift-v0/v16.c
+v16 PASS
+lifted 1 entries -> ../scratch/lift-v0/v17.c
+v17 PASS
+lifted 1 entries -> ../scratch/lift-v0/v18.c
+v18 PASS
+lifted 1 entries -> ../scratch/lift-v0/v19.c
+v19 PASS
+lifted 1 entries -> ../scratch/lift-v0/v20.c
+v20 PASS
+lifted 4 entries -> ../scratch/lift-v0/v23.c
+v23 PASS
+lifted 3 entries -> ../scratch/lift-v0/v25.c
+v25 PASS
+lifted 4 entries -> ../scratch/lift-v0/v26.c
+v26 PASS
+lifted 1 entries -> ../scratch/lift-v0/v27.c
+v27 PASS
+lifted 2 entries -> ../scratch/lift-v0/v29.c
+v29 PASS
+lifted 1 entries -> ../scratch/lift-v0/v30.c
+v30 PASS
+lifted 1 entries -> ../scratch/lift-v0/v31.c
+v31 PASS
+MAKE_RC=0
