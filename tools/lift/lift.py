@@ -744,7 +744,7 @@ for _ei, e in enumerate(entries):
         m=re.match(r'cmpa\.([wl])\s+#\$([0-9a-fA-F]+),\s*a([0-7])$', op)
         if m:
             sz,imm,a=m.group(1),int(m.group(2),16),int(m.group(3))
-            s32=imm if sz=='l' else (imm if imm<0x8000 else imm-0x10000)
+            s32=(imm if imm<0x80000000 else imm-0x100000000) if sz=='l' else (imm if imm<0x8000 else imm-0x10000)
             out.append('  { cpu.cycles += %d; cmpa_flags32(cpu.A[%d], %d); }' % ((14 if sz == 'l' else 10), a, s32))
             continue
         m=re.match(r'cmpa\.w\s+d([0-7]),\s*a([0-7])$', op)
