@@ -841,7 +841,7 @@ for _ei, e in enumerate(entries):
         m=re.match(r'cmp\.b\s+(-)?\$([0-9a-fA-F]+)\(a([0-7])\),\s*d([0-7])$', op)
         if m:
             neg=m.group(1) is not None; n=int(m.group(2),16); b=int(m.group(3)); d=int(m.group(4))
-            out.append('  { cpu.cycles += 12; cmp_flags8(RD8(cpu.A[%d] %s 0x%X), cpu.D[%d] & 0xFF); }' % (b, '-' if neg else '+', n, d))
+            out.append('  { cpu.cycles += 12; cmp_flags8(cpu.D[%d] & 0xFF, RD8(cpu.A[%d] %s 0x%X)); }' % (d, b, '-' if neg else '+', n))
             continue
         m=re.match(r'cmp\.l\s+(-)?\$([0-9a-fA-F]+)\(a([0-7])\),\s*d([0-7])$', op)
         if m:

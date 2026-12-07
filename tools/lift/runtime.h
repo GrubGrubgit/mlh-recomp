@@ -45,6 +45,53 @@ static int dma_len_recent = 0;
 static uint8_t pump_z80[0x2000];
 static uint8_t io_ctrl[8];
 static uint8_t io_th[8];
+/* Replay v1 pad state (1=pressed), mirrors BlastEm port->input. p==3 EXT stays idle.
+   6-button TH-counter model, exact port of BlastEm io.c (GAMEPAD6 data-write arm + read).
+   TH_TIMEOUT 56000 in 68k cycles; costs fitted 1:1 so the fork timebase carries over.
+   Slow-rise omitted by construction: game holds control bit6=output from boot,
+   so TH is always driven (fork slow_rise_start[6] stays CYCLE_NEVER).
+   Control-write arm skipped: game only writes 0x40/0x43/0x7F (bit6 stays output). */
+#define PUMP_PAD_TIMEOUT 56000L
+#ifdef PUMP_IO_LOG
+static FILE *pump_io_fp = 0;
+static inline void pump_io_log(const char *op, unsigned q, unsigned v, unsigned th, int cnt){
+  if(!pump_io_fp){ pump_io_fp = fopen("io.log", "w"); }
+  if(!pump_io_fp) return;
+  fprintf(pump_io_fp, "%s p=%u v=%02x th=%u cnt=%d cyc=%ld f=%ld", op, q, v & 0xFF, (th >> 6) & 1, cnt, cpu.cycles, pump_frame); fputc(10, pump_io_fp);
+}
+#else
+#define pump_io_log(op,q,v,th,cnt) do{}while(0)
+#endif
+static uint8_t pump_pad_th0[2] = {0,0};
+static uint8_t pump_pad_th1[2] = {0,0};
+static int pump_pad_cnt[2] = {0,0};
+static long pump_pad_timeout[2] = {0,0};
+static inline void pump_pad_set(int port, uint8_t th0, uint8_t th1){
+  if(port >= 0 && port < 2){ pump_pad_th0[port] = th0; pump_pad_th1[port] = th1; }
+}
+static inline void pump_pad_data_wr(unsigned q, uint8_t old_th, uint8_t new_th){
+  int i;
+  if(q < 1 || q > 2) return;
+  if((old_th & 0x40) == (new_th & 0x40)) return;
+  i = (int)q - 1;
+  if(cpu.cycles >= pump_pad_timeout[i]) pump_pad_cnt[i] = 0;
+  if(new_th & 0x40) pump_pad_cnt[i]++;
+  pump_pad_timeout[i] = cpu.cycles + PUMP_PAD_TIMEOUT;
+  pump_io_log("wr", q, new_th, new_th, pump_pad_cnt[i]);
+}
+static inline uint8_t pump_pad_rd(unsigned q){
+  int i = (int)q - 1;
+  uint8_t th = io_th[q] & 0x40;
+  uint8_t ph;
+  if(cpu.cycles >= pump_pad_timeout[i]) pump_pad_cnt[i] = 0;
+  if(th){ ph = (pump_pad_cnt[i] == 3) ? 0 : pump_pad_th1[i]; }
+  else{
+    if(pump_pad_cnt[i] == 2) ph = (uint8_t)(pump_pad_th0[i] | 0x0F);
+    else if(pump_pad_cnt[i] == 3) ph = (uint8_t)(pump_pad_th0[i] & 0x30);
+    else ph = (uint8_t)(pump_pad_th0[i] | 0x0C);
+  }
+  { uint8_t inv = (uint8_t)(~ph); uint8_t rv = (uint8_t)(0x80 | th | (inv & 0x3F)); pump_io_log("rd", q, rv, th, pump_pad_cnt[(int)q-1]); return rv; }
+}
 static long pump_cnt_status, pump_cnt_data_rd, pump_cnt_data_wr, pump_cnt_hvc;
 static long pump_cnt_io_rd, pump_cnt_io_wr, pump_cnt_z80, pump_cnt_tmss, pump_cnt_rsv;
 static long pump_cnt_dma_trig = 0;
@@ -90,6 +137,8 @@ static inline void pump_fifo_data_write(void){ long cur = cpu.cycles*7L + pump_e
 static inline long pump_frame_idx(void){ return pump_mclk() / PUMP_MCLK_FRAME; }
 static inline long pump_line(void){ return (pump_mclk() % PUMP_MCLK_FRAME) / PUMP_MCLK_LINE; }
 static inline int pump_in_vblank(void){ return pump_line() >= 224L; }
+static void (*pump_frame_fn)(long) = 0;
+static long pump_frame_applied = 0;
 static inline void pump_latch_update(void){
   long m = pump_mclk();
   long f = m / PUMP_MCLK_FRAME;
@@ -100,6 +149,7 @@ static inline void pump_run_vblank(void){
   pump_depth = 1;
   vint_pending = 0;
   { long _m = pump_mclk(); long _f = _m / PUMP_MCLK_FRAME; long _pos = _m % PUMP_MCLK_FRAME; vint_acked_frame = (_pos >= PUMP_MCLK_VINT) ? _f : _f - 1; }
+  if(pump_frame_fn && pump_frame != pump_frame_applied){ pump_frame_applied = pump_frame; pump_frame_fn(pump_frame); }
   pump_vblank_fn();
   pump_depth = 0;
   if(pump_frame_limit > 0 && ++pump_frame >= pump_frame_limit && pump_jb_set) longjmp(pump_jb, 1);
@@ -215,6 +265,7 @@ static inline uint16_t pump_rd16(uint32_t x){
     pump_refresh_free();
     uint16_t rv;
     if(p == 0) rv = 0x80;
+    else if(p < 3) rv = (uint16_t)pump_pad_rd(p);
     else if(p < 4) rv = (uint16_t)(0xBF | (io_th[p] & 0x40));
     else if(p < 8) rv = io_ctrl[p - 4];
     else rv = 0xFF;
@@ -239,6 +290,7 @@ static inline uint8_t pump_rd8(uint32_t x){
     pump_refresh_free();
     uint8_t rv;
     if(p == 0) rv = 0x80;
+    else if(p < 3) rv = (uint8_t)pump_pad_rd(p);
     else if(p < 4) rv = (uint8_t)(0xBF | (io_th[p] & 0x40));
     else if(p < 8) rv = io_ctrl[p - 4];
     else rv = 0xFF;
@@ -260,7 +312,7 @@ static inline void pump_wr16(uint32_t x, uint16_t v){
     unsigned p = (x >> 1) & 0xFF;
     pump_cnt_io_wr++;
     pump_refresh_free();
-    if(p >= 1 && p < 4) io_th[p] = v & 0x40;
+    if(p >= 1 && p < 4){ uint8_t o_th = io_th[p]; io_th[p] = (uint8_t)(v & 0x40); pump_pad_data_wr(p, o_th, io_th[p]); }
     else if(p >= 4 && p < 8) io_ctrl[p - 4] = v & 0xFF;
     pump_refresh_nowait();
     return;
@@ -280,7 +332,7 @@ static inline void pump_wr8(uint32_t x, uint8_t v){
     unsigned p = (x >> 1) & 0xFF;
     pump_cnt_io_wr++;
     pump_refresh_free();
-    if(p >= 1 && p < 4) io_th[p] = v & 0x40;
+    if(p >= 1 && p < 4){ uint8_t o_th = io_th[p]; io_th[p] = (uint8_t)(v & 0x40); pump_pad_data_wr(p, o_th, io_th[p]); }
     else if(p >= 4 && p < 8) io_ctrl[p - 4] = v;
     pump_refresh_nowait();
     return;

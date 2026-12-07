@@ -145,8 +145,9 @@ def dispatch_entries():
             if base + w in S:
                 hits.add(base + w)
         ent[base] = sorted(hits)
-    for base in (0x159b6, 0x1432c):  # v24_cascade_20261206: stride-8 computed-goto arms (index pre-scaled); span-sweep collected 2-byte slots wrongly
-        ent[base] = [base + 8 * k for k in range(8)]
+    _DUFF = {0x159b6: 16, 0x1432c: 8}  # v36_duff16_20261206: ROM stride-8 arm counts per capstone dump
+    for _b, _n in _DUFF.items():
+        ent[_b] = [_b + 8 * k for k in range(_n)]
     return ent
 
 

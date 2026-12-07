@@ -1,0 +1,5 @@
+v 1
+game mlh
+start power-on
+f 470 p1 start p2 -
+f 490 p1 - p2 -
