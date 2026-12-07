@@ -7,6 +7,7 @@ FIXTURES = leaf clear branch call prologue copy tst byte movem arith loop store 
 test:
 	mkdir -p ../scratch/lift-v0
 	cp tools/lift/runtime.h ../scratch/lift-v0/runtime.h
+	cp tools/lift/z80core.h ../scratch/lift-v0/z80core.h
 	for f in $(FIXTURES); do \
 	  extra=""; if [ -f tools/lift/fixtures/$${f}_names.csv ]; then extra="tools/lift/fixtures/$${f}_names.csv"; fi; if [ -f tools/lift/fixtures/$${f}_dispatch.csv ]; then extra="$$extra tools/lift/fixtures/$${f}_dispatch.csv"; fi; \
   python3 tools/lift/lift.py tools/lift/fixtures/$${f}_snip.s ../scratch/lift-v0/$${f}.c $$extra && \

@@ -92,6 +92,8 @@ static inline uint8_t pump_pad_rd(unsigned q){
   }
   { uint8_t inv = (uint8_t)(~ph); uint8_t rv = (uint8_t)(0x80 | th | (inv & 0x3F)); pump_io_log("rd", q, rv, th, pump_pad_cnt[(int)q-1]); return rv; }
 }
+static long pump_cnt_ym = 0;
+static FILE *pump_t217 = 0;
 static long pump_cnt_status, pump_cnt_data_rd, pump_cnt_data_wr, pump_cnt_hvc;
 static long pump_cnt_io_rd, pump_cnt_io_wr, pump_cnt_z80, pump_cnt_tmss, pump_cnt_rsv;
 static long pump_cnt_dma_trig = 0;
@@ -107,6 +109,7 @@ static long pump_last_mclk = 0;
 static long pump_fifo_retire[4];
 static int pump_fifo_n = 0;
 static inline long pump_mclk(void){ return cpu.cycles*7L + pump_extra_mclk; }
+#include "z80core.h"
 static inline void pump_refresh(void){ long cur = cpu.cycles*7L + pump_extra_mclk; pump_rc += cur - pump_last_mclk; pump_last_mclk = cur; long n = pump_rc / 896L; if(n){ pump_extra_mclk += 14L*n; pump_cnt_refresh_mclk += 14L*n; pump_rc %= 896L; } }
 static inline void pump_refresh_free(void){ long cur = cpu.cycles*7L + pump_extra_mclk; long before = cur - 28L; if(before < pump_last_mclk) return; pump_rc += before - pump_last_mclk; long n = pump_rc/896L; long delay = 14L*n; if(delay){ pump_rc %= 896L; pump_rc += delay; long n2 = pump_rc/896L; if(n2){ delay += 14L*n2; pump_rc %= 896L; } pump_extra_mclk += delay; pump_cnt_refresh_mclk += delay; cur += delay; } pump_last_mclk = cur; pump_rc += 28L; pump_rc %= 896L; }
 static inline void pump_refresh_nowait(void){ long cur = cpu.cycles*7L + pump_extra_mclk; pump_rc += cur - pump_last_mclk; pump_last_mclk = cur; pump_rc %= 896L; }
@@ -144,7 +147,7 @@ static inline void pump_latch_update(void){
   long f = m / PUMP_MCLK_FRAME;
   if(f > vint_acked_frame && (m % PUMP_MCLK_FRAME) >= PUMP_MCLK_VINT) vint_pending = 1;
 }
-static inline void pump_run_vblank(void){
+static inline void pump_run_vblank(void){ z80_catchup();
   if(pump_depth || !pump_vblank_fn) return;
   pump_depth = 1;
   vint_pending = 0;
@@ -272,7 +275,7 @@ static inline uint16_t pump_rd16(uint32_t x){
     pump_refresh_nowait();
     return rv;
   }
-  if(x >= 0xA00000 && x < 0xA02000) { pump_refresh_free(); pump_cnt_z80++; cpu.cycles += 1; uint16_t rv = (pump_z80[x & 0x1FFF] << 8) | pump_z80[(x + 1) & 0x1FFF]; pump_refresh_nowait(); return rv; }
+  if(x >= 0xA00000 && x < 0xA02000) { pump_refresh_free(); pump_cnt_z80++; cpu.cycles += 1; z80_catchup(); uint16_t rv = (pump_z80[x & 0x1FFF] << 8) | pump_z80[(x + 1) & 0x1FFF]; pump_refresh_nowait(); return rv; }
   if(x >= 0xA11000 && x < 0xA12000) { pump_cnt_tmss++; return 0; }
   pump_cnt_rsv++;
   return (MEM[x] << 8) | MEM[(x + 1) & 0xFFFFFF];
@@ -297,7 +300,7 @@ static inline uint8_t pump_rd8(uint32_t x){
     pump_refresh_nowait();
     return rv;
   }
-  if(x >= 0xA00000 && x < 0xA02000) { pump_refresh_free(); pump_cnt_z80++; cpu.cycles += 1; uint8_t rv = pump_z80[x & 0x1FFF]; pump_refresh_nowait(); return rv; }
+  if(x >= 0xA00000 && x < 0xA02000) { pump_refresh_free(); pump_cnt_z80++; cpu.cycles += 1; z80_catchup(); uint8_t rv = pump_z80[x & 0x1FFF]; pump_refresh_nowait(); return rv; }
   if(x >= 0xA11000 && x < 0xA12000) { pump_cnt_tmss++; return 0; }
   pump_cnt_rsv++;
   return MEM[x];
@@ -317,8 +320,8 @@ static inline void pump_wr16(uint32_t x, uint16_t v){
     pump_refresh_nowait();
     return;
   }
-  if(x >= 0xA00000 && x < 0xA02000){ pump_refresh_free(); pump_cnt_z80++; cpu.cycles += 1; pump_z80[x & 0x1FFF] = v >> 8; pump_z80[(x + 1) & 0x1FFF] = v & 0xFF; pump_refresh_nowait(); return; }
-  if(x >= 0xA11000 && x < 0xA12000){ pump_cnt_tmss++; return; }
+  if(x >= 0xA00000 && x < 0xA02000){ pump_refresh_free(); pump_cnt_z80++; cpu.cycles += 1; z80_catchup(); pump_z80[x & 0x1FFF] = v >> 8; pump_z80[(x + 1) & 0x1FFF] = v & 0xFF; pump_refresh_nowait(); return; }
+  if(x >= 0xA11000 && x < 0xA12000){ pump_cnt_tmss++; if(x==0xA11100){ Z80.bus_held=((v&0x0100)!=0); z80_resync(); } if(x==0xA11200){ if(v&0x0100){ Z80.reset_held=0; Z80.started=1; } else { Z80.reset_held=1; z80_reset_regs(); } z80_resync(); } return; }
   pump_cnt_rsv++;
   MEM[x] = v >> 8; MEM[(x + 1) & 0xFFFFFF] = v & 0xFF;
 }
@@ -337,8 +340,8 @@ static inline void pump_wr8(uint32_t x, uint8_t v){
     pump_refresh_nowait();
     return;
   }
-  if(x >= 0xA00000 && x < 0xA02000){ pump_refresh_free(); pump_cnt_z80++; cpu.cycles += 1; pump_z80[x & 0x1FFF] = v; pump_refresh_nowait(); return; }
-  if(x >= 0xA11000 && x < 0xA12000){ pump_cnt_tmss++; return; }
+  if(x >= 0xA00000 && x < 0xA02000){ pump_refresh_free(); pump_cnt_z80++; cpu.cycles += 1; z80_catchup(); pump_z80[x & 0x1FFF] = v; pump_refresh_nowait(); return; }
+  if(x >= 0xA11000 && x < 0xA12000){ pump_cnt_tmss++; if(x==0xA11100){ Z80.bus_held=((v&0x01)!=0); z80_resync(); } if(x==0xA11200){ if(v&0x01){ Z80.reset_held=0; Z80.started=1; } else { Z80.reset_held=1; z80_reset_regs(); } z80_resync(); } return; }
   pump_cnt_rsv++;
   MEM[x] = v;
 }
