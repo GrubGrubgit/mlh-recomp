@@ -12,3 +12,4 @@ build/
 scratch-stage/
 __pycache__/
 gen/
+*.log
