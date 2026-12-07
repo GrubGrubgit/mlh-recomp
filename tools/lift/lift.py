@@ -292,7 +292,7 @@ for _ei, e in enumerate(entries):
         m=re.match(r'move\.w\s+d([0-7]),\s*\$([0-9a-fA-F]+)\.l$', op)
         if m:
             d=int(m.group(1)); addr=int(m.group(2),16) & 0xFFFFFF
-            vdp_cyc = 18 if 0xC00004 <= addr <= 0xC00007 else 12  # v35s_fix B12: VDP control write=126MCLK=18, else 12
+            vdp_cyc = 18 if 0xC00004 <= addr <= 0xC00007 else 16  # debts 17/18 CLOSED 2026-12-07: oracle KIT-bracket mode 16 for non-VDP (Z80/pad/RAM) + VDP-data (n=11000+, zero variance); fork 4 bus x4 = 16; B12 control 18 kept
             out.append('  { uint16_t _v = cpu.D[%d] & 0xFFFF; WR16(0x%X, _v); cpu.cycles += %d; move_flags16(_v); }' % (d, addr, vdp_cyc))
             continue
         m=re.match(r'move\.w\s+-\$([0-9a-fA-F]+)\.w,\s*\$([0-9a-fA-F]+)\.l$', op)
