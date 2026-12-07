@@ -154,6 +154,13 @@ static inline void pump_run_vblank(void){ z80_catchup();
   { long _m = pump_mclk(); long _f = _m / PUMP_MCLK_FRAME; long _pos = _m % PUMP_MCLK_FRAME; vint_acked_frame = (_pos >= PUMP_MCLK_VINT) ? _f : _f - 1; }
   if(pump_frame_fn && pump_frame != pump_frame_applied){ pump_frame_applied = pump_frame; pump_frame_fn(pump_frame); }
   pump_vblank_fn();
+  /* v40 replay clock: exit-apply for the NEXT main loop. Proven by start-60 (1-frame
+     edge window at boot): entry-apply alone leaves the following main loop one frame
+     late vs the oracle (kit applies frame-N before frame N is emulated; entry-apply
+     runs after frame N's main loop). Handler keeps entry state (matches oracle: kit
+     frame-N+1 lands at end of the handler's own vdp-frame, i.e. after it runs).
+     Idempotent: the next entry finds pump_frame==applied and skips. */
+  if(pump_frame_fn){ pump_frame_applied = pump_frame + 1; pump_frame_fn(pump_frame + 1); }
   pump_depth = 0;
   if(pump_frame_limit > 0 && ++pump_frame >= pump_frame_limit && pump_jb_set) longjmp(pump_jb, 1);
 }
