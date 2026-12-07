@@ -212,14 +212,14 @@ static inline void pump_ctrl_wr(uint16_t w){
   if(vdp_pending){
     vdp_pending = 0;
     vdp_addr = (vdp_addr & 0x3FFF) | (((uint32_t)w << 14) & 0x1C000);
-    vdp_cd = (vdp_cd & 0x3C) | ((w >> 2) & 0x03);
+    if (vdp_reg[1] & 0x10) vdp_cd = (vdp_cd & 0x03) | ((w >> 2) & 0xFC); else vdp_cd = (vdp_cd & 0x23) | (((w >> 2) & ~0x23) & 0xFF);
     {
       long len = (vdp_reg[19] | ((long)vdp_reg[20] << 8));
       dma_len_recent = 0;
       if((vdp_cd & 0x20) && len > 0 && len < 0x10000 && ((vdp_reg[23] & 0x80) == 0)){
         long wait = 64L + PUMP_DMA_MCLK_PER_WORD * len;
         cpu.cycles += (wait + 6L) / 7L;
-        pump_rc = 0; pump_last_mclk = cpu.cycles*7L + pump_extra_mclk;
+        pump_refresh(); pump_last_mclk = cpu.cycles*7L + pump_extra_mclk;
         dma_busy_until_mclk = pump_last_mclk;
         pump_cnt_dma_trig++;
       } else {
