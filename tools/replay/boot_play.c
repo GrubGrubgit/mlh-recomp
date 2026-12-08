@@ -122,6 +122,7 @@ static void replay_vblank(void){
       pump_frame + 1, ramhash(), cpu.D[0], cpu.A[0], cpu.A[7], cpu.SR, cpu.cycles);
     fputc(10, hashfp);
   }
+  if(hashfp) fflush(hashfp);
 }
 int main(int argc, char **argv){
   if(argc < 5){ printf("usage: boot_replay rom replay outfile frames [hashlog]"); fputc(10, stdout); return 1; }
