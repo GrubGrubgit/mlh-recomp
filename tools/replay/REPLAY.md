@@ -14,3 +14,7 @@ Replay = deterministic input log: version + game + start + frame inputs.
 - Roundtrip: replay.py roundtrip (parse -> emit -> parse stable).
 - Saves = replays by determinism (BM precedent): saveSlot is v+frame+pads,
   load = fresh boot + fast-forward of the prefix. No savestate blobs in v1.
+- boot_play.c (2026-12-08): headless determinism driver. Builds against
+  ../../gen/mega.c + engine: cc -O2 -Wall -I../../../engine -o boot_play.elf boot_play.c
+  Run: boot_play.elf <rom.bin> <replay> <outfile> <frames> [hashlog].
+  PROOF 2026-12-08: start-60 twice byte-identical (120 hash lines), idle-60 diverges.
