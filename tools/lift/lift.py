@@ -141,7 +141,7 @@ for _ei, e in enumerate(entries):
             out.append('  cpu.cycles += 20; return;  /* v25_rtr_20261206 */  /* v35_cost +20 */')
             continue
         if op=='trapv':
-            out.append('  if (cpu.SR & 0x0002) lift_trap(); cpu.cycles += 4;  /* v25_trapv_20261206 */  /* v35_cost +4 */')
+            out.append('  if (cpu.SR & 0x0002) ml_trap((uint32_t)(cpu.SR & 0xFFFF), __func__); cpu.cycles += 4;  /* v25_trapv_20261206 */  /* v35_cost +4 */')
             continue
         m=re.match(r'lea\.l\s+\$([0-9a-fA-F]+)\.w,\s*a([0-7])$', op)
         if m:
@@ -2864,7 +2864,7 @@ for _ei, e in enumerate(entries):
                         return 'case 0x%X: %s(); return;' % (o, cname(t))
                     return 'case 0x%X: goto %s;' % (o, cname(t))
                 sw=' '.join(_swcase(ot) for ot in sorted(rows))
-                out.append('  { uint32_t _j = (int32_t)(int16_t)(cpu.D[%d] & 0xFFFF); switch (_j) { %s default: lift_trap(); return; } }' % (x, sw))
+                out.append('  { uint32_t _j = (int32_t)(int16_t)(cpu.D[%d] & 0xFFFF); switch (_j) { %s default: ml_trap(_j, __func__); return; } }' % (x, sw))
             else:
                 out.append('  { uint32_t _t = 0x%X + (int32_t)(int16_t)(cpu.D[%d] & 0xFFFF); dispatch(_t); return; }' % (base, x))
             continue
@@ -3055,7 +3055,7 @@ for _ei, e in enumerate(entries):
             continue
         m=re.match(r'illegal$', op)
         if m:
-            out.append('  { lift_trap(); return; }')
+            out.append('  { ml_trap(0, __func__); return; }')
             continue
         raise AssertionError('unhandled op: '+op)
     # v24_fallthrough_20261206: fall off the end executes the next ROM entry.

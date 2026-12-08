@@ -3,6 +3,7 @@
 #include <string.h>
 #include <stdint.h>
 #include <unistd.h>
+#include <signal.h>
 #include "runtime.h"
 cpu_t cpu;
 uint8_t *MEM;
@@ -124,6 +125,42 @@ static void replay_vblank(void){
   }
   if(hashfp) fflush(hashfp);
 }
+
+/* AUTO-TRAP-LOG (NES-port parity, 2026-12-08): any ml_trap/abort/SIGILL
+   during the run lands in the trap branch of main instead of dying silent.
+   We dump a trap log (frame, trap name/val, registers, RAM hash), a trimmed
+   replay slice leading exactly to the trap frame, and a RAM snap. The
+   per-frame hashlog (argv[5]) is the full trace. Rerun the slice to land
+   back on the trap deterministically. */
+static sigjmp_buf trap_jb;
+static volatile int trap_sig = 0;
+static int trap_armed = 0;
+static void trap_handler(int s){ if(trap_armed){ trap_sig = s; siglongjmp(trap_jb, 1); } }
+static void write_replay_slice(const char *src, const char *dst, long keep_through){
+  FILE *f = fopen(src, "r"); if(!f) return;
+  FILE *o = fopen(dst, "w"); if(!o){ fclose(f); return; }
+  char line[1024]; int n;
+  while(fgets(line, sizeof(line), f)){
+    char tmp[1024]; size_t k;
+    for(k = 0; k + 1 < sizeof(tmp) && line[k]; k++) tmp[k] = line[k];
+    tmp[k] = 0;
+    { char *c = strchr(tmp, "#"[0]); if(c) *c = 0; }
+    if(sscanf(tmp, " f %d", &n) == 1){ if(n > keep_through) continue; }
+    fputs(line, o);
+  }
+  fclose(f); fclose(o);
+}
+static void write_hash_tail(FILE *lf, const char *hpath){
+  FILE *f = fopen(hpath, "rb"); if(!f){ fprintf(lf, "hash_tail=unreadable\n"); return; }
+  fseek(f, 0, SEEK_END); long sz = ftell(f);
+  long cap = sz > 65536 ? 65536 : sz;
+  fseek(f, sz - cap, SEEK_SET);
+  static char buf[65537]; size_t nr = fread(buf, 1, (size_t)cap, f); fclose(f);
+  buf[nr] = 0;
+  int nl = 0; long i = (long)nr - 1;
+  for(; i >= 0 && nl < 10; i--) if(buf[i] == 10) nl++;
+  fprintf(lf, "hash_tail_last10:\n%s", buf + i + 1);
+}
 int main(int argc, char **argv){
   if(argc < 5){ printf("usage: boot_replay rom replay outfile frames [hashlog]"); fputc(10, stdout); return 1; }
   MEM = (uint8_t*)calloc(1 << 24, 1);
@@ -147,11 +184,45 @@ int main(int argc, char **argv){
   if(argc > 5){ hashfp = fopen(argv[5], "w"); }
   if(argc > 6){ predump_path = argv[6]; }
   alarm(300);
-  if(setjmp(pump_jb) == 0){
-    F_200_reset();
-    printf("RESET-RETURNED frame=%ld cycles=%ld", pump_frame, cpu.cycles); fputc(10, stdout);
+  signal(SIGILL, trap_handler); signal(SIGABRT, trap_handler);
+  signal(SIGBUS, trap_handler); signal(SIGSEGV, trap_handler);
+  if(sigsetjmp(trap_jb, 1) == 0){
+    trap_armed = 1;
+    if(setjmp(pump_jb) == 0){
+      F_200_reset();
+      printf("RESET-RETURNED frame=%ld cycles=%ld", pump_frame, cpu.cycles); fputc(10, stdout);
+    } else {
+      printf("FRAME-LIMIT frame=%ld cycles=%ld", pump_frame, cpu.cycles); fputc(10, stdout);
+    }
+    trap_armed = 0;
   } else {
-    printf("FRAME-LIMIT frame=%ld cycles=%ld", pump_frame, cpu.cycles); fputc(10, stdout);
+    long tf = pump_frame + 1;
+    char logp[256], slp[256], rmp[256];
+    snprintf(logp, sizeof(logp), "ml-trap-f%ld.log", tf);
+    snprintf(slp, sizeof(slp), "ml-trap-f%ld.replay", tf);
+    snprintf(rmp, sizeof(rmp), "ml-trap-f%ld.ram", tf);
+    if(hashfp){ fclose(hashfp); hashfp = 0; }
+    write_replay_slice(argv[2], slp, tf);
+    { FILE *wf2 = fopen(rmp, "wb"); if(wf2){ fwrite(MEM + 0xFF0000, 1, 65536, wf2); fclose(wf2); } }
+    { FILE *lf = fopen(logp, "w");
+      if(lf){
+        int tflag = ml_trap_flag();
+        fprintf(lf, "ML-TRAP-REPORT v1\nsignal=%d\ntrap_frame=%ld\n", trap_sig, tf);
+        if(tflag) fprintf(lf, "trap_name=%s\ntrap_val=%u\n", ml_trap_name, (unsigned)ml_trap_val);
+        else fprintf(lf, "trap_name=(no-flag raw crash, see signal)\ntrap_val=0\n");
+        fprintf(lf, "replay=%s\nreplay_slice=%s\n", argv[2], slp);
+        fprintf(lf, "hashlog=%s\n", (argc > 5) ? argv[5] : "(none: rerun with hashlog path for full trace)");
+        fprintf(lf, "D0=%08x D1=%08x D2=%08x D3=%08x D4=%08x D5=%08x D6=%08x D7=%08x\n", cpu.D[0], cpu.D[1], cpu.D[2], cpu.D[3], cpu.D[4], cpu.D[5], cpu.D[6], cpu.D[7]);
+        fprintf(lf, "A0=%08x A1=%08x A2=%08x A3=%08x A4=%08x A5=%08x A6=%08x A7=%08x\n", cpu.A[0], cpu.A[1], cpu.A[2], cpu.A[3], cpu.A[4], cpu.A[5], cpu.A[6], cpu.A[7]);
+        fprintf(lf, "SR=%04x PC=%08x cycles=%ld\n", cpu.SR, cpu.PC, cpu.cycles);
+        fprintf(lf, "ram_hash=%016llx\n", ramhash());
+        if(argc > 5) write_hash_tail(lf, argv[5]);
+        fprintf(lf, "rerun=boot_play.elf <rom> %s <out> %ld <hashlog>\n", slp, tf);
+        fclose(lf);
+      } }
+    printf("TRAP frame=%ld sig=%d trap=%s val=%u D0=%08x A0=%08x\n", tf, trap_sig, ml_trap_flag() ? ml_trap_name : "(noflag)", (unsigned)(ml_trap_flag() ? ml_trap_val : 0), cpu.D[0], cpu.A[0]);
+    printf("wrote %s + %s + %s\n", logp, slp, rmp);
+    return 3;
   }
   if(hashfp) fclose(hashfp);
   FILE *wf = fopen(argv[3], "wb");

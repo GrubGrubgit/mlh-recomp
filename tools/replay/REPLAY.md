@@ -18,3 +18,17 @@ Replay = deterministic input log: version + game + start + frame inputs.
   ../../gen/mega.c + engine: cc -O2 -Wall -I../../../engine -o boot_play.elf boot_play.c
   Run: boot_play.elf <rom.bin> <replay> <outfile> <frames> [hashlog].
   PROOF 2026-12-08: start-60 twice byte-identical (120 hash lines), idle-60 diverges.
+- AUTO-TRAP-LOG (2026-12-08, NES-port parity): any ml_trap/abort/SIGILL during
+  a run lands in the trap branch of main instead of dying silent. Artifacts in
+  cwd: ml-trap-f<frame>.log (TRAP-REPORT v1: signal, frame, trap name/val,
+  registers, RAM hash, hash tail, rerun line), ml-trap-f<frame>.replay
+  (trimmed slice leading exactly to the trap frame), ml-trap-f<frame>.ram
+  (64K RAM snap). The per-frame hashlog (argv[5]) is the full trace.
+  PROOF 2026-12-08: gameplay-2500 slice replays to the identical trap
+  (frame 1642, D1=0 D4=0xFFF8 A0=0xFFFFE526, ram_hash identical, hashlogs
+  byte-identical) with exit 3.
+- NAMED-TRAP infra (2026-12-08): engine/runtime.h ml_trap(val, name) records
+  the faulting function + value before trapping (trap_flag/code/namep
+  exports for the frontend auto-report); lift.py emits ml_trap with the
+  jump-table index / SR instead of bare lift_trap. Takes effect on next
+  regen; current mega.c still traps via the lift_trap() compat wrapper.
