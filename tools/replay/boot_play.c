@@ -137,6 +137,7 @@ static volatile int trap_sig = 0;
 static int trap_armed = 0;
 static void trap_handler(int s){ if(trap_armed){ trap_sig = s; siglongjmp(trap_jb, 1); } }
 static void write_replay_slice(const char *src, const char *dst, long keep_through){
+  if(!strcmp(src, dst)) return; /* rerunning a slice: already trimmed, never self-truncate */
   FILE *f = fopen(src, "r"); if(!f) return;
   FILE *o = fopen(dst, "w"); if(!o){ fclose(f); return; }
   char line[1024]; int n;
