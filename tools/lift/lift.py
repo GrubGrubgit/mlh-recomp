@@ -3084,6 +3084,13 @@ for _ln in out:  # fork syncs on TIME (VINT/timeslice) mid-loop; memop-only pump
         _tick_out.append('  pump_loop_tick();')
     _tick_out.append(_ln)
 out=_tick_out
+# v10_683c_rts_jump_20261209: F_683c rink_object_hook uses move.l a0,$6(sp)+pops+rts as computed jump via RTS (hook table $67b2). Lift emits JSR/RTS as C calls/returns with no emu-SP return address, so the $6 write corrupts caller stack (D3) and plain return misses the hook (second loop 7 vs 8, base off 0x2A, wild anim ptr -> F_15990 trap). Replace tail with SP fix + dispatch (only instance in mega.c).
+_txt683c = '\n'.join(out)
+_old683c = "  { uint32_t _v = cpu.A[0]; WR32(cpu.A[7] + 0x6, _v); cpu.cycles += 16; move_flags32(_v); }\n  { uint16_t _v = RD16(cpu.A[7]); cpu.A[7] += 2; cpu.D[0] = (cpu.D[0] & 0xFFFF0000) | _v; cpu.cycles += 8; move_flags16(_v); }\n  { cpu.A[0] = RD32(cpu.A[7]); cpu.A[7] += 4; cpu.cycles += 12; }"
+_new683c = "  { uint32_t _hook = cpu.A[0]; { uint16_t _v = RD16(cpu.A[7]); cpu.A[7] += 2; cpu.D[0] = (cpu.D[0] & 0xFFFF0000) | _v; cpu.cycles += 8; move_flags16(_v); } { cpu.A[0] = RD32(cpu.A[7]); cpu.A[7] += 4; cpu.cycles += 12; } cpu.A[7] += 4; cpu.cycles += 8; dispatch(_hook); return; }"
+assert _old683c in _txt683c, '683c tail missing'
+_txt683c = _txt683c.replace(_old683c, _new683c, 1)
+out = _txt683c.split('\n')
 open(dst,'w').write('\n'.join(out)+'\n')
 print('lifted', len(entries), 'entries ->', dst)
 
