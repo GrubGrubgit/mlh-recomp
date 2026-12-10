@@ -77,11 +77,17 @@ def collect_islands(fns, code, entry_heads):
 def main():
     whole.closure.RX = whole.lift_rx()
     entries = whole.dispatch_entries()
-    seeds = whole.base_seeds() | whole.dispatch_seeds(entries)
+    entries_pea = whole.pea_entries()
+    seeds = whole.base_seeds() | whole.dispatch_seeds(entries) | whole.pea_seeds(entries_pea)
     code = traverse.walk(whole.rom, seeds)
     print("CODE_INSNS:", len(code))
     names = dict(whole.names)
     LAB = sorted(whole.LAB)
+    for v in sorted(whole.pea_seeds(entries_pea)):
+        if v not in names:
+            names[v] = "pea_%x" % v
+    LAB = sorted(set(LAB) | set(whole.pea_seeds(entries_pea)))
+    print("PEA targets:", len(whole.pea_seeds(entries_pea)))
 
     fns = None
     for _round in range(10):

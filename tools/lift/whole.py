@@ -110,7 +110,31 @@ TABLE_SITES = [
     (0x178aa, 0x178c6, 0x178d8, 0x178f0),
 ]
 
-EXTRA_SEEDS = [0x14a6a, 0x159b6, 0x1432c, 0x14334, 0x1095e]  # v24_cascade_20261206: 0x14330 is mid-cascade, not an arm
+EXTRA_SEEDS = [0x14a6a, 0x159b6, 0x1432c, 0x14334, 0x1095e]
+
+
+# v11_pea_20261210: pea+rts computed jumps.
+PEA_BASES = [0x1D90,0x929E,0xA6DE,0xAC30,0xC93C,0xCA22,0xD996,0xE32E,0xE51E,0xF640,0xFC84,0xFCD2,0xFD5E,0xFDE2,0xFE9C,0xFFFA,0x100E0,0x1021E,0x1122A,0xC958]
+def pea_entries():
+    ent = {}
+    for b in PEA_BASES:
+        tgts = []
+        for i in range(32):
+            v = int.from_bytes(rom[b+i*4:b+i*4+4], "big")
+            if v % 2 == 0 and 0x200 <= v < len(rom):
+                tgts.append(v)
+            else:
+                break
+        assert tgts, "pea table empty"
+        ent[b] = tgts
+    return ent
+def pea_seeds(entries=None):
+    entries = entries if entries is not None else pea_entries()
+    out = set()
+    for v in entries.values():
+        out.update(v)
+    return out
+  # v24_cascade_20261206: 0x14330 is mid-cascade, not an arm
 
 # jmp-pc-idx entries per site base: table hits computed in dispatch_entries();
 # non-table sites explicit here (fade bra-table run, Duff span, skip pads).
@@ -254,7 +278,8 @@ def main():
     for b in sorted(entries):
         print("entries %x: %s" %
               (b, " ".join("%x" % e for e in entries[b])))
-    seeds = base_seeds() | dispatch_seeds(entries)
+    entries_pea = pea_entries()
+    seeds = base_seeds() | dispatch_seeds(entries) | pea_seeds(entries_pea)
     print("SEEDS:", len(seeds))
     code = traverse.walk(rom, seeds)
     print("CODE_INSNS:", len(code))
