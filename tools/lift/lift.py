@@ -2774,7 +2774,7 @@ for _ei, e in enumerate(entries):
         if m:
             b=int(m.group(1)); x=int(m.group(2)); L=m.group(3) is not None
             ix='(int32_t)cpu.D[%d]' % x if L else '(int32_t)(int16_t)(cpu.D[%d] & 0xFFFF)' % x
-            out.append('  { uint32_t _t = RD32(cpu.A[%d] + %s); cpu.cycles += 22; dispatch(_t); }' % (b, ix))  # v35_cost_20261206 fork jsr indexed
+            out.append('  { uint32_t _t = cpu.A[%d] + %s; cpu.cycles += 22; dispatch(_t); }' % (b, ix))  # v16_btnidx_20261212 fork jsr indexed is base+offset (single ROM site 0x1AB8), not a pointer table
             continue
         m=re.match(r'divu\.w\s+#\$([0-9a-fA-F]+),\s*d([0-7])$', op)
         if m:

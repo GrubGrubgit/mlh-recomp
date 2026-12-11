@@ -47,6 +47,20 @@ names[0x15A5C] = 'island_15a5c'
 names[0x15A6A] = 'island_15a6a'
 names[0x15AB8] = 'island_15ab8'
 names[0x15ABE] = 'island_15abe'
+# v16_btnidx_20261212: jsr (a1,d0) at 0x1AB8 with a1=$1B24 (F_19b8 button-action
+# computed jump). Lifted as pointer-table dispatch; HW is base+offset (PC =
+# 0x1B24+D0). D0 from 1BC1E words via ctx tables (D0=0 recursion + tap/hold
+# entries; verified live: tap-B->0xE8, hold-B->0x96). 0x1B38 excluded (mid-insn).
+names[0x1B3C] = 'island_1b3c'
+names[0x1B8A] = 'island_1b8a'
+names[0x1BA2] = 'island_1ba2'
+names[0x1C0C] = 'island_1c0c'
+names[0x1C26] = 'island_1c26'
+names[0x1C34] = 'island_1c34'
+names[0x1C4E] = 'island_1c4e'
+names[0x1C5A] = 'island_1c5a'
+names[0x1C78] = 'island_1c78'
+names[0x1D0A] = 'island_1d0a'
 # v33_inlinedata_20261206: ROM 0x20C6 jsr $141a8 is followed by inline DATA
 # (VDP reg table 0x20CC..0x20DB + $FFFF terminator at 0x20DC), not code.
 # F_141a8 opens with movea.l (a7)+,a0: pops the jsr return address (= table
