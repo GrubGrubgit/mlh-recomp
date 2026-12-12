@@ -7,6 +7,8 @@ test:
 	mkdir -p ../scratch/lift-v0
 	cp ../engine/runtime.h ../scratch/lift-v0/runtime.h
 	cp ../engine/z80core.h ../scratch/lift-v0/z80core.h
+	cp ../engine/synth.h ../scratch/lift-v0/synth.h
+	cp ../engine/synth_tables.h ../scratch/lift-v0/synth_tables.h
 	for f in $(FIXTURES); do \
 	  extra=""; if [ -f tools/lift/fixtures/$${f}_names.csv ]; then extra="tools/lift/fixtures/$${f}_names.csv"; fi; if [ -f tools/lift/fixtures/$${f}_dispatch.csv ]; then extra="$$extra tools/lift/fixtures/$${f}_dispatch.csv"; fi; \
   python3 tools/lift/lift.py tools/lift/fixtures/$${f}_snip.s ../scratch/lift-v0/$${f}.c $$extra && \

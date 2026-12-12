@@ -37,6 +37,7 @@ for ln in lines:
         continue
     assert cur is not None, 'op outside label: '+ln
     cur['items'].append(('op', s.strip()))
+FULL = len(entries) > 100  # trip-wire scope: version-patch count asserts bind the full snip only; fixtures get best-effort patching
 entry_of={}
 for _e in entries:
     entry_of[_e]=_e
@@ -102,14 +103,16 @@ for _du_e in entries:
 out.append('  default: break; } }')
 for _ei, e in enumerate(entries):
     g=groups[e]
+    _prev_op=""
     out.append('static void __attribute__((used)) %s(void) {' % cname(e))
     if e in top_alias:
         out.append('  %s_top:;' % cname(e))
     for kind, v in g['items']:
         if kind=='label':
+            _prev_op=""
             out.append('  %s:;' % cname(v))
             continue
-        op=v
+        op=v; _pp=_prev_op; _prev_op=op
         m=re.match(r'move\.w\s+d([0-7]),\s*\$([0-9a-fA-F]+)\.w$', op)
         if m:
             d=int(m.group(1)); addr=int(m.group(2),16)
@@ -2774,7 +2777,10 @@ for _ei, e in enumerate(entries):
         if m:
             b=int(m.group(1)); x=int(m.group(2)); L=m.group(3) is not None
             ix='(int32_t)cpu.D[%d]' % x if L else '(int32_t)(int16_t)(cpu.D[%d] & 0xFFFF)' % x
-            out.append('  { uint32_t _t = cpu.A[%d] + %s; cpu.cycles += 22; dispatch(_t); }' % (b, ix))  # v16_btnidx_20261212 fork jsr indexed is base+offset (single ROM site 0x1AB8), not a pointer table
+            if re.match(r'lea\.l\s+\$1b24\.l,\s*a%d$' % b, _pp or ""):
+                out.append('  { uint32_t _t = cpu.A[%d] + %s; cpu.cycles += 22; dispatch(_t); }' % (b, ix))  # v16_btnidx_20261212: single ROM site 0x1AB8 (lea $1b24+a1 then jsr (a1,d0)) is base+offset into code
+            else:
+                out.append('  { uint32_t _t = RD32(cpu.A[%d] + %s); cpu.cycles += 22; dispatch(_t); }' % (b, ix))  # general case: pointer-table deref (v9u fixture; any non-1AB8 site)
             continue
         m=re.match(r'divu\.w\s+#\$([0-9a-fA-F]+),\s*d([0-7])$', op)
         if m:
@@ -3088,8 +3094,11 @@ out=_tick_out
 _txt683c = '\n'.join(out)
 _old683c = "  { uint32_t _v = cpu.A[0]; WR32(cpu.A[7] + 0x6, _v); cpu.cycles += 16; move_flags32(_v); }\n  { uint16_t _v = RD16(cpu.A[7]); cpu.A[7] += 2; cpu.D[0] = (cpu.D[0] & 0xFFFF0000) | _v; cpu.cycles += 8; move_flags16(_v); }\n  { cpu.A[0] = RD32(cpu.A[7]); cpu.A[7] += 4; cpu.cycles += 12; }"
 _new683c = "  { uint32_t _hook = cpu.A[0]; { uint16_t _v = RD16(cpu.A[7]); cpu.A[7] += 2; cpu.D[0] = (cpu.D[0] & 0xFFFF0000) | _v; cpu.cycles += 8; move_flags16(_v); } { cpu.A[0] = RD32(cpu.A[7]); cpu.A[7] += 4; cpu.cycles += 12; } cpu.A[7] += 4; cpu.cycles += 8; dispatch(_hook); return; }"
-assert _old683c in _txt683c, '683c tail missing'
-_txt683c = _txt683c.replace(_old683c, _new683c, 1)
+if _old683c in _txt683c:
+    _txt683c = _txt683c.replace(_old683c, _new683c, 1)
+    assert _new683c in _txt683c, '683c replace failed'
+elif FULL:
+    raise AssertionError('683c tail missing')
 out = _txt683c.split('\n')
 # v11_pea_20261210: pea+rts computed jumps (19 sites).
 _PEA = [0x1D90,0x929E,0xA6DE,0xAC30,0xC93C,0xCA22,0xD996,0xE32E,0xE51E,0xF640,0xFC84,0xFCD2,0xFD5E,0xFDE2,0xFE9C,0xFFFA,0x100E0,0x1021E,0x1122A,0xC958]
@@ -3119,7 +3128,9 @@ for _b in _PEA:
             out[_i:_i+3] = [_nl1, _lsr, _nl3]
             break
     else:
-        raise AssertionError("pea site missing " + _tag)
+        if FULL:
+            raise AssertionError("pea site missing " + _tag)
+        print("pea site absent (fixture, skipped) " + _tag)
 print("pea+rts dispatch fixed")
 # v11_pea thunk SP fix: retaddr-dispose lea dropped (lift keeps no emu-SP retaddr).
 _THUNK = ["F_fce2_pea_fce2", "F_fcec_pea_fcec", "F_fdc8_island_fdc8"]
@@ -3151,7 +3162,7 @@ for _i in range(len(out)):
         assert "cpu.A[7] = cpu.A[7] + 0x4; cpu.cycles += 8;" in out[_i+1], "430e moved"
         out[_i+1] = "  cpu.cycles += 8; _skip430e_tail = 1;"
         _n430e += 1
-assert _n430e == 1, "430e count %d" % _n430e
+assert _n430e == 1 or not FULL, "430e count %d" % _n430e
 print("430e retaddr-discard flagged")
 _cur = ""
 _nskip = 0
@@ -3162,7 +3173,7 @@ for _i in range(len(out)):
     if ("F_4298_human_punch_search" in _cur or "F_42e0_human_check" in _cur) and _ln.strip() == "cpu.cycles += 18; F_430e_human_find_target();":
         out[_i] = _ln + chr(10) + "  if (_skip430e_tail) { _skip430e_tail = 0; return; }"
         _nskip += 1
-assert _nskip == 3, "sites %d" % _nskip
+assert _nskip == 3 or not FULL, "sites %d" % _nskip
 print("430e skip checks:", _nskip)
 for _i in range(len(out)):
     if out[_i].strip() == "case 0x430E: F_430e_human_find_target(); break;":
@@ -3170,7 +3181,9 @@ for _i in range(len(out)):
         print("430e dispatch guarded")
         break
 else:
-    raise AssertionError("dispatch 430E missing")
+    if FULL:
+        raise AssertionError("dispatch 430E missing")
+    print("430e dispatch absent (fixture, skipped)")
 
 
 # v13_phunwind_20261210: rink-exit chain unwinds PAST its C caller (430e-class).
@@ -3193,7 +3206,7 @@ for _i in range(len(out)):
     if "cpu.A[7] = cpu.A[7] + 0x4; cpu.cycles += 8;" in _ln and _cur.split("F_")[1].split("(")[0] in ("fc58_rink_phase_step", "fe1c_phase_goal_exit", "fe66_phase_phase_fight", "ff84_phase_next_period", "ffd6_phase_phase_stoppage", "1008e_phase_phase_game_over", "10182_phase_phase_waste_ref", "101ce_phase_phase_forfeit", "1024a_phase_banner_show"):
         out[_i] = "  _snapA7 = cpu.A[7]; _snapM = RD32(cpu.A[7] + 4); _skipPhaseUnwind = 1;" + chr(10) + _ln;
         _nlea += 1;
-assert _nlea == 9, "lea sites %d" % _nlea;
+assert _nlea == 9 or not FULL, "lea sites %d" % _nlea;
 print("phase unwind snapshots:", _nlea);
 _cur = "";
 _nbe = 0;
@@ -3204,7 +3217,7 @@ for _i in range(len(out)):
     if "F_fbe4_rink_attract_end" in _cur and _ln.strip() == "{ cpu.A[5] = RD32(cpu.A[7]); cpu.A[7] += 4; cpu.cycles += 12; }":
         out[_i] = _ln + chr(10) + "  if (_skipPhaseUnwind) { WR32(_snapA7 + 4, _snapM); cpu.A[7] = _snapA7; }";
         _nbe += 1;
-assert _nbe == 1, "fbe4 pop %d" % _nbe;
+assert _nbe == 1 or not FULL, "fbe4 pop %d" % _nbe;
 print("phase unwind restore done");
 _cur = "";
 _nfa = 0;
@@ -3216,7 +3229,7 @@ for _i in range(len(out)):
         _ind = _ln[:len(_ln) - len(_ln.lstrip())];
         out[_i] = _ind + "if (_skipPhaseUnwind) { _skipPhaseUnwind = 0; } else { " + _ln.strip() + " }";
         _nfa += 1;
-assert _nfa == 1, "faa0 sites %d" % _nfa;
+assert _nfa == 1 or not FULL, "faa0 sites %d" % _nfa;
 print("phase unwind skip done");
 # v15_menuloop_20261210: scoreboard menu poll nests host stack (8d6e<->8e94).
 # ROM runs it flat (jmp both ways); lift C-calls nest +2/poll round and blow
@@ -3233,7 +3246,7 @@ for _i in range(len(out)):
     if "F_8e94_scoreboard_menu_input" in _cur and _ln.strip() == "cpu.cycles += 10; F_8d6e_island_8d6e(); return;":
         out[_i] = "  cpu.cycles += 10; return;";
         _n15a += 1;
-assert _n15a == 1, "8e94 tail %d" % _n15a;
+assert _n15a == 1 or not FULL, "8e94 tail %d" % _n15a;
 print("menu tail cut");
 _cur = "";
 _n15b = 0;
@@ -3244,7 +3257,7 @@ for _i in range(len(out)):
     if "F_8d6e_island_8d6e" in _cur and "F_8e94_scoreboard_menu_input(); return;" in _ln and _ln.strip().startswith("if "):
         out[_i] = _ln.replace("F_8e94_scoreboard_menu_input(); return;", "F_8e94_scoreboard_menu_input(); if (_menuExit8e94) { _menuExit8e94 = 0; return; } goto F_8d6e_island_8d6e_top;");
         _n15b += 1;
-assert _n15b == 1, "8d6e site %d" % _n15b;
+assert _n15b == 1 or not FULL, "8d6e site %d" % _n15b;
 print("menu loop closed");
 _cur = "";
 _n15c = 0;
@@ -3255,7 +3268,7 @@ for _i in range(len(out)):
     if "F_8e94_scoreboard_menu_input" in _cur and "F_149cc_fade_out_start();" in _ln:
         out[_i] = "  _menuExit8e94 = 1;" + chr(10) + _ln;
         _n15c += 1;
-assert _n15c == 1, "exit flag %d" % _n15c;
+assert _n15c == 1 or not FULL, "exit flag %d" % _n15c;
 print("menu exit flagged");
 open(dst,'w').write('\n'.join(out)+'\n')
 print('lifted', len(entries), 'entries ->', dst)
